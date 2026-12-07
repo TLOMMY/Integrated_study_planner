@@ -187,7 +187,7 @@ onMounted(() => load())
                 <h2 class="truncate text-lg font-black text-ink">{{ current.name }}</h2>
                 <p class="text-xs text-ink-mute">组长 {{ current.owner_name }} · {{ current.member_count }}/{{ current.max_members }} 人</p>
               </div>
-              <span class="shrink-0 rounded-full bg-xp-light px-2.5 py-1 text-[11px] font-black text-xp">我 +{{ current.my_xp }} XP</span>
+              <span class="shrink-0 rounded-full bg-xp-light px-2.5 py-1 text-[11px] font-black text-xp">我 {{ current.my_minutes || 0 }} 分钟</span>
             </div>
 
             <div class="mt-3 flex items-center gap-2 rounded-2xl bg-background px-3 py-2.5">

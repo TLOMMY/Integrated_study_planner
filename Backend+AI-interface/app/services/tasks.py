@@ -219,6 +219,10 @@ def task_to_dict(task: StudyTask, ref: Optional[date] = None) -> dict:
         "checklist_total": len(checklist),
         "links": load_list(task.links),
         "remind_at": task.remind_at.strftime("%Y-%m-%dT%H:%M") if task.remind_at else None,
+        "location": task.location or "",
+        "deadline": task.deadline,
+        "postpone_count": int(task.postpone_count or 0),
+        "first_due_date": task.first_due_date,
         "created_at": task.created_at.isoformat() if task.created_at else None,
     }
 
@@ -238,6 +242,9 @@ def get_owned_plan(db: Session, user: User, plan_id: int) -> StudyPlan:
 
 
 def apply_schedule(task: StudyTask, due_date: Optional[str], start_hm: Optional[str], duration: int) -> None:
+    # 第一次排定的日期：新任务取这次的日期；旧任务（1.4 以前建的）取改期前的日期
+    if not task.first_due_date:
+        task.first_due_date = task.due_date or due_date
     task.due_date = due_date
     task.duration_minutes = duration
     if due_date and start_hm:
@@ -295,6 +302,7 @@ def spawn_next(db: Session, task: StudyTask) -> Optional[StudyTask]:
         checklist=dump_list([{**item, "done": False} for item in load_list(task.checklist) if isinstance(item, dict)]),
         links=task.links,
         remind_at=task.remind_at,
+        location=task.location,
     )
     apply_schedule(
         child,
@@ -309,6 +317,21 @@ def spawn_next(db: Session, task: StudyTask) -> Optional[StudyTask]:
     return child
 
 
+def snapshot_estimate(task: StudyTask) -> None:
+    """当天第一次改预计时长前记下原值（完成任务的经验按当天 0 点时的预计时长算）。"""
+    key = timeutil.today().isoformat()
+    if task.snapshot_date != key:
+        task.estimate_snapshot = int(task.duration_minutes or 0)
+        task.snapshot_date = key
+
+
+def counts_for_checkin(task: StudyTask, at: datetime) -> bool:
+    """完成任务算打卡的条件：创建满 10 分钟、预计时长 ≥ 10 分钟（建一个任务马上勾掉不算打卡）。"""
+    created = task.created_at or at
+    return (at - created) >= timedelta(minutes=gamification.CHECKIN_TASK_MIN_AGE) and \
+        int(task.duration_minutes or 0) >= gamification.CHECKIN_TASK_MIN_MINUTES
+
+
 def complete_task(db: Session, user: User, task: StudyTask) -> dict:
     tracker = gamification.RewardTracker(db, user)
     spawned = None
@@ -316,9 +339,11 @@ def complete_task(db: Session, user: User, task: StudyTask) -> dict:
         task.completed = True
         task.status = "completed"
         task.completed_at = timeutil.now()
+        task.checkin_ok = counts_for_checkin(task, task.completed_at)
         db.flush()
-        xp = gamification.XP_TASK_HIGH if int(task.priority or 0) >= 3 else gamification.XP_TASK
-        gamification.award(db, user.id, xp, "task", str(task.id))
+        gamification.award(db, user.id, gamification.task_xp(db, user.id, task, task.completed_at), "task", str(task.id))
+        if gamification.new_rules(task.completed_at.date()) and                 int(task.focus_minutes or 0) >= gamification.TASK_FOCUS_LINK_MIN:
+            gamification.award(db, user.id, gamification.XP_TASK_FOCUS_LINK, "task_focus", str(task.id))
         spawned = spawn_next(db, task)
         _check_plan_completion(db, user, task)
     reward = tracker.finish()
@@ -330,13 +355,39 @@ def uncomplete_task(db: Session, user: User, task: StudyTask) -> dict:
         task.completed = False
         task.status = "todo"
         task.completed_at = None
+        task.checkin_ok = None
         gamification.revoke(db, user.id, "task", str(task.id))
+        gamification.revoke(db, user.id, "task_focus", str(task.id))
         if task.plan_id and task.plan and task.plan.status == "completed":
             task.plan.status = "active"
             task.plan.completed_at = None
             gamification.revoke(db, user.id, "plan_complete", str(task.plan_id))
         db.flush()
     return {"task": task_to_dict(task), "level": gamification.level_info(gamification.total_xp(db, user.id))}
+
+
+def link_exam(db: Session, user: User, plan: StudyPlan) -> None:
+    """
+    复习计划自动关联考试（"应考"成就用）：计划标题、目标或任务科目提到了某场 60 天内的考试科目，
+    且计划在考试当天或之前结束。已经关联过的不改。
+    """
+    from app.models import Exam
+    from app.services import aliases
+
+    if plan.exam_id:
+        return
+    today = timeutil.today()
+    exams = (db.query(Exam).filter(Exam.user_id == user.id, Exam.exam_date >= today.isoformat(),
+                                   Exam.exam_date <= (today + timedelta(days=60)).isoformat())
+             .order_by(Exam.exam_date).all())
+    texts = [plan.title or "", plan.goal or ""] + [t.subject or "" for t in (plan.tasks or [])]
+    for exam in exams:
+        subject = (exam.subject or "").strip()
+        if not subject or (plan.end_date and plan.end_date > exam.exam_date):
+            continue
+        if aliases.matches(subject, texts):
+            plan.exam_id = exam.id
+            return
 
 
 def _check_plan_completion(db: Session, user: User, task: StudyTask) -> None:
@@ -351,7 +402,7 @@ def _check_plan_completion(db: Session, user: User, task: StudyTask) -> None:
     if remaining is None and plan is not None and plan.status != "completed":
         plan.status = "completed"
         plan.completed_at = timeutil.now()
-        gamification.award(db, user.id, gamification.XP_PLAN_COMPLETE, "plan_complete", str(plan.id))
+        gamification.award(db, user.id, gamification.plan_xp(plan, plan.completed_at), "plan_complete", str(plan.id))
 
 
 def task_counts(db: Session, user: User, ref: date) -> Dict[str, int]:
@@ -426,6 +477,7 @@ def plan_to_dict(plan: StudyPlan, include_tasks: bool = False) -> dict:
         "task_done": done,
         "progress": round(done / total * 100) if total else 0,
         "focus_minutes": sum(int(task.focus_minutes or 0) for task in tasks),
+        "exam_id": plan.exam_id,
         "created_at": plan.created_at.isoformat() if plan.created_at else None,
         "deleted_at": plan.deleted_at.isoformat() if plan.deleted_at else None,
         "purge_in_days": max(0, TRASH_DAYS - (timeutil.now() - plan.deleted_at).days) if plan.deleted_at else None,

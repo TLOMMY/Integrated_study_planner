@@ -14,7 +14,7 @@ const props = defineProps({
   align: { type: String, default: 'right' }, // 弹层对齐：left / right
 })
 
-const FALLBACK = { text: '当天专注满 5 分钟或完成 1 个任务即算打卡', min_focus_minutes: 5, min_tasks: 1 }
+const FALLBACK = { text: '当天专注满 5 分钟，或完成 1 个任务即算打卡（任务要创建满 10 分钟、预计 10 分钟以上）', min_focus_minutes: 5, min_tasks: 1 }
 const rule = computed(() => props.streak?.rule || FALLBACK)
 const today = computed(() => props.streak?.today || null)
 const done = computed(() => Boolean(props.streak?.active_today))

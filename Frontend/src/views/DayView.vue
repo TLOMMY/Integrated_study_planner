@@ -17,6 +17,7 @@ import WeekView from '@/components/day/WeekView.vue'
 import MonthView from '@/components/day/MonthView.vue'
 import TaskEditor from '@/components/task/TaskEditor.vue'
 import QuickSlotSheet from '@/components/day/QuickSlotSheet.vue'
+import HealthSheet from '@/components/day/HealthSheet.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import TaskItem from '@/components/task/TaskItem.vue'
 import { dayApi, taskApi } from '@/api'
@@ -114,13 +115,15 @@ watch([selected, mode], () => {
 })
 // 任何地方改了任务（中心按钮新建、任务页勾选、拖拽改期……）都重新拉一次
 watch(() => tasks.version, refresh)
+watch(() => tasks.version, () => loadHealth())
 onMounted(() => {
   refresh()
+  loadHealth()
   if (!timetable.examsLoaded) timetable.loadExams().catch(() => {})
   if (!game.streak) useHomeStore().refresh()
   handleQuery()
 })
-watch(() => route.query.autoplan, handleQuery)
+watch(() => [route.query.autoplan, route.query.week, route.query.spread], handleQuery)
 
 const setMode = (key) => {
   // 进入月视图时显示所选日期所在的月份
@@ -211,6 +214,48 @@ const closeFocusHint = () => {
 
 // ---------------------------------------------------------------- 连续打卡
 const streak = computed(() => game.streak)
+
+// ---------------------------------------------------------------- 计划健康度
+// 提醒（黄）：可关闭的提示条；需要调整：每天最多自动弹出一次处理面板，
+// 连续 3 次"以后再说"后一周内只显示提示条，不再弹出。这些偏好只记在本机。
+const health = ref(null)
+const healthOpen = ref(false)
+const healthStart = ref('menu')
+watch(healthOpen, (open) => !open && (healthStart.value = 'menu'))
+const HEALTH_KEY = 'health-prompt'
+const readHealthPref = () => {
+  try {
+    return JSON.parse(localStorage.getItem(HEALTH_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+const writeHealthPref = (patch) => localStorage.setItem(HEALTH_KEY, JSON.stringify({ ...readHealthPref(), ...patch }))
+const bannerHidden = ref(readHealthPref().hiddenOn === todayStr())
+async function loadHealth() {
+  try {
+    health.value = await dayApi.health()
+  } catch {
+    return
+  }
+  const pref = readHealthPref()
+  const today = todayStr()
+  if (health.value.level === 'adjust' && pref.shownOn !== today && !(pref.quietUntil && pref.quietUntil >= today)) {
+    healthOpen.value = true
+    writeHealthPref({ shownOn: today })
+  }
+}
+const showHealthBanner = computed(() => mode.value === 'day' && selected.value === todayStr() && health.value && health.value.level !== 'ok' && !bannerHidden.value)
+const hideHealthBanner = () => {
+  bannerHidden.value = true
+  writeHealthPref({ hiddenOn: todayStr() })
+}
+const healthLater = () => {
+  const count = (readHealthPref().laterCount || 0) + 1
+  if (count >= 3) writeHealthPref({ laterCount: 0, quietUntil: dayjs().add(7, 'day').format('YYYY-MM-DD') })
+  else writeHealthPref({ laterCount: count })
+}
+const healthActed = () => writeHealthPref({ laterCount: 0 })
 
 // ---------------------------------------------------------------- 任务
 const toggle = (task) => tasks.toggle(task)
@@ -358,7 +403,10 @@ const moveToTime = async ({ task, start_time: startTime, conflict }) => {
   }
 }
 
-/** 电脑端：把右栏的无日期任务拖到时间轴上 → 排进这一天的这个时间；放在空闲段时时长不超过空闲。 */
+/**
+ * 电脑端：把右栏的任务拖到时间轴上 → 排进这一天的这个时间；放在空闲段时时长不超过空闲。
+ * 右栏两组：这一天没定时间的任务（只补开始时间）、没有日期的待办（补日期和开始时间）。
+ */
 const TASK_MIME = 'application/x-xyg-task'
 const draggingUndated = ref(false)
 const onUndatedDragStart = (event, task) => {
@@ -369,12 +417,13 @@ const onUndatedDragStart = (event, task) => {
 }
 const dropUndated = async ({ taskId, start_time: startTime, free }) => {
   draggingUndated.value = false
-  const task = day.value?.undated?.find((t) => t.id === taskId)
+  const undated = day.value?.undated?.find((t) => t.id === taskId)
+  const task = undated || day.value?.unscheduled?.find((t) => t.id === taskId && !t.completed)
   if (!task) return
   const date = selected.value
   const minutes = free ? Math.min(task.duration_minutes || 30, free.minutes) : task.duration_minutes || 30
   if (toMin(startTime) + minutes > 24 * 60) return ui.toast('排到这里会跨过午夜，换个早一点的时间', 'warning')
-  const before = { due_date: null, start_time: null, duration_minutes: task.duration_minutes }
+  const before = { due_date: undated ? null : task.due_date, start_time: null, duration_minutes: task.duration_minutes }
   try {
     await taskApi.update(task.id, { due_date: date, start_time: startTime, duration_minutes: minutes })
     await tasks.afterChange()
@@ -387,11 +436,17 @@ const dropUndated = async ({ taskId, start_time: startTime, free }) => {
   }
 }
 
-/** 中心按钮"一键排今天"跳过来时带 ?autoplan=1。 */
+/** 中心按钮"一键排今天"跳过来时带 ?autoplan=1；回归第三步带 ?week=1（看本周）或 ?spread=1（自动分散）。 */
 function handleQuery() {
-  if (!route.query.autoplan) return
+  const { autoplan, week, spread } = route.query
+  if (!autoplan && !week && !spread) return
   router.replace({ query: {} })
-  startPlan()
+  if (week) setMode('week')
+  if (spread) {
+    healthStart.value = 'spread'
+    healthOpen.value = true
+  }
+  if (autoplan) startPlan()
 }
 </script>
 
@@ -489,6 +544,17 @@ function handleQuery() {
             <button class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-mute hover:bg-surface" type="button" aria-label="知道了，不再提示" title="知道了" @click="closeFocusHint"><Icon icon="lucide:x" width="16" /></button>
           </div>
 
+          <!-- 计划健康度：只描述情况、给办法 -->
+          <div v-if="showHealthBanner" class="flex items-center gap-2.5 rounded-2xl px-3 py-2.5" :class="health.level === 'adjust' ? 'bg-flame-light' : 'bg-gold-light'" role="status">
+            <span class="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-surface" :class="health.level === 'adjust' ? 'text-flame' : 'text-ink-soft'"><Icon icon="lucide:calendar-sync" width="18" /></span>
+            <button class="grid min-w-0 flex-1 gap-px text-left" type="button" @click="healthOpen = true">
+              <b class="truncate text-[13px] font-bold text-ink">{{ health.message }}</b>
+              <small v-if="health.reasons?.[0]" class="truncate text-[11px] text-ink-mute">{{ health.reasons[0].text }}</small>
+            </button>
+            <button class="shrink-0 rounded-full bg-surface px-2.5 py-1 text-[11px] font-bold text-ink" type="button" @click="healthOpen = true">看看办法</button>
+            <button class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-mute hover:bg-surface" type="button" aria-label="今天不再显示" title="今天不再显示" @click="hideHealthBanner"><Icon icon="lucide:x" width="16" /></button>
+          </div>
+
           <!-- 上课通知 -->
           <RouterLink v-if="classNotice" to="/timetable" class="card flex items-center gap-2.5 rounded-2xl px-3 py-2.5 shadow-none">
             <span class="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-course text-course-icon"><Icon :icon="classNotice.icon" width="18" /></span>
@@ -537,13 +603,33 @@ function handleQuery() {
                 <EmptyState v-else compact icon="lucide:calendar-heart" title="这一天没有课程和定时任务" text="没定时刻的任务在「任务」页" />
               </div>
 
-              <!-- 电脑端右栏：当日概况 + 没有日期的待办 -->
+              <!-- 电脑端右栏：当日概况 + 这一天没定时间的任务 + 没有日期的待办 -->
               <aside class="hidden space-y-4 lg:sticky lg:top-4 lg:block">
                 <div class="grid grid-cols-3 gap-2 text-center">
                   <div class="card rounded-2xl p-2.5 shadow-none"><p class="num text-lg font-black text-primary">{{ day.summary.courses }}</p><p class="text-[10px] font-bold text-ink-mute">节课</p></div>
                   <div class="card rounded-2xl p-2.5 shadow-none"><p class="num text-lg font-black text-ink">{{ day.summary.tasks_done }}/{{ day.summary.tasks }}</p><p class="text-[10px] font-bold text-ink-mute">任务</p></div>
                   <div class="card rounded-2xl p-2.5 shadow-none"><p class="num text-lg font-black text-idle-ink">{{ shortMinutes(day.summary.free_minutes) }}</p><p class="text-[10px] font-bold text-ink-mute">可支配</p></div>
                 </div>
+                <!-- 这一天排了日期、但没定时间段的任务（时间轴上看不到），放在无日期待办上面 -->
+                <section v-if="day.unscheduled?.length">
+                  <h3 class="mb-1 flex items-center gap-1.5 px-1 text-xs font-black text-ink-soft">
+                    <Icon icon="lucide:list-todo" width="14" />{{ selected === todayStr() ? '今天' : dayjs(selected).format('M月D日') }}没定时间的任务 <span class="num text-ink-mute">{{ day.unscheduled.length }}</span>
+                  </h3>
+                  <p class="mb-2 flex items-center gap-1 px-1 text-[11px] text-ink-mute"><Icon icon="lucide:grip-vertical" width="12" />拖到左边的时间轴，定下开始时间</p>
+                  <div class="space-y-2">
+                    <div
+                      v-for="t in day.unscheduled"
+                      :key="t.id"
+                      :draggable="t.completed ? 'false' : 'true'"
+                      :class="!t.completed && 'cursor-grab active:cursor-grabbing'"
+                      @dragstart="onUndatedDragStart($event, t)"
+                      @dragend="draggingUndated = false"
+                    >
+                      <TaskItem :task="t" @toggle="toggle" @open="openTask" @focus="(x) => router.push(focusRoute(x))" />
+                    </div>
+                  </div>
+                </section>
+                <div v-if="day.unscheduled?.length && day.undated?.length" class="border-t border-dashed border-ink-line" role="separator" />
                 <section v-if="day.undated?.length">
                   <h3 class="mb-1 flex items-center gap-1.5 px-1 text-xs font-black text-ink-soft">
                     <Icon icon="lucide:inbox" width="14" />没有日期的待办 <span class="num text-ink-mute">{{ day.undated.length }}</span>
@@ -616,6 +702,15 @@ function handleQuery() {
       @close="quick = null"
     />
     <TaskEditor :open="editor.open" :task="editor.task" :defaults="editor.defaults" @close="editor.open = false" />
+    <HealthSheet
+      :open="healthOpen"
+      :health="health"
+      :start="healthStart"
+      @close="healthOpen = false"
+      @later="healthLater"
+      @acted="healthActed"
+      @changed="(c) => showUndo(c.message, c.revert)"
+    />
   </div>
 </template>
 

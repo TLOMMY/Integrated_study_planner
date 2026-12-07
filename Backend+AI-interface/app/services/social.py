@@ -57,7 +57,8 @@ def group_to_dict(db: Session, group: StudyGroup, user: User, with_board: bool =
         "member_count": len(ids),
         "max_members": MAX_MEMBERS,
         "my_rank": board["me"]["rank"] if board["me"] else None,
-        "my_xp": board["me"]["xp"] if board["me"] else 0,
+        "my_minutes": board["me"]["minutes"] if board["me"] else 0,
+        "total_minutes": board["total_minutes"],
         "week_start": board["week_start"],
         "created_at": group.created_at.isoformat() if group.created_at else None,
     }

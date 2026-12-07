@@ -24,6 +24,11 @@ XP_REASONS = {
     "daily_goal": "每日目标",
     "achievement": "成就奖励",
     "plan_complete": "完成计划",
+    "task_focus": "任务配合专注",
+    "quest": "每日任务",
+    "chest": "每日宝箱",
+    "monthly": "月度挑战",
+    "recovery": "回归奖励",
 }
 
 

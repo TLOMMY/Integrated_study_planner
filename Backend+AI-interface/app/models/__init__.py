@@ -1,7 +1,7 @@
 """数据库模型。"""
 
 from app.models.ai import AiProvider
-from app.models.game import UserAchievement, XpEvent
+from app.models.game import DailyQuest, Recovery, TaskPostpone, UserAchievement, XpEvent
 from app.models.study import FocusRecord, ImportLog, StudyPlan, StudyTask, Timetable, TimetableSet
 from app.models.user import User
 from app.models.v4 import (
@@ -21,6 +21,9 @@ __all__ = [
     "ImportLog",
     "XpEvent",
     "UserAchievement",
+    "TaskPostpone",
+    "Recovery",
+    "DailyQuest",
     "AiProvider",
     "Feedback",
     "EmailCode",

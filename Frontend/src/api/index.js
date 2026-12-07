@@ -7,10 +7,10 @@ import http from './request'
 const noRedirect = { skipAuthRedirect: true }
 
 export const authApi = {
-  login: (identifier, password) => http.post('/auth/login', { identifier, password }, noRedirect),
+  login: (identifier, password, remember = false) => http.post('/auth/login', { identifier, password, remember }, noRedirect),
   register: (payload) => http.post('/auth/register', payload, noRedirect),
   demo: () => http.post('/auth/demo', null, noRedirect),
-  refresh: () => http.post('/auth/refresh', null, noRedirect),
+  refresh: (remember = false) => http.post('/auth/refresh', { remember }, noRedirect),
   // 邮箱验证码：purpose = register 注册 / reset 找回密码 / bind 验证或换绑邮箱（需登录）
   options: () => http.get('/auth/options', noRedirect),
   sendEmailCode: (email, purpose) => http.post('/auth/email-code', { email, purpose }, noRedirect),
@@ -66,6 +66,14 @@ export const taskApi = {
   remove: (id) => http.delete(`/task/delete/${id}`),
   search: (q) => http.get('/task/list', { params: { view: 'all', q } }),
   batch: (payload) => http.post('/task/batch', payload),
+  // 1.4：推迟与改期。move-to-day 在当天空闲段里依次排开，排不下的返回 overflow
+  moveToDay: (ids, date) => http.post('/task/move-to-day', { ids, date }),
+  postpone: (id, target, date) => http.post(`/task/postpone/${id}`, { target, date }),
+  postpones: (id) => http.get(`/task/postpones/${id}`),
+  // items: [{id, due_date, start_time}]；kind: spread 自动分散 / undo 撤销 / inbox 移到收集箱
+  schedule: (items, kind = 'spread') => http.post('/task/schedule', { items, kind }),
+  spreadPreview: () => http.get('/task/spread/preview'),
+  lighten: () => http.get('/task/lighten'),
 }
 
 export const timetableApi = {
@@ -114,12 +122,27 @@ export const dayApi = {
   // 一键排今天：本地规则排程（不消耗 AI 次数），先预览，确认后写入
   autoPlan: (date) => http.get('/day/auto-plan', { params: { date } }),
   commitAutoPlan: (items) => http.post('/day/auto-plan/commit', { items }),
+  // 计划健康度：level = ok / notice / adjust
+  health: () => http.get('/day/health'),
+  healthPrompt: () => http.get('/day/health/ai-prompt'),
 }
 
 export const studyApi = {
   record: (payload) => http.post('/study/record', payload),
   stats: () => http.get('/study/stats'),
   leaderboard: () => http.get('/study/leaderboard'),
+  // 1.4：成就展示位、复苏模式（回归三步）
+  showcase: (codes) => http.put('/study/showcase', { codes }),
+  // 等级贴纸：个人主页展示最多 3 张
+  stickerShowcase: (keys) => http.put('/study/sticker-showcase', { keys }),
+  recovery: () => http.get('/study/recovery'),
+  startRecovery: () => http.post('/study/recovery/start'),
+  weekViewed: () => http.post('/study/recovery/week-viewed'),
+  // 每日任务、宝箱、退出周榜
+  quests: () => http.get('/study/quests'),
+  swapQuest: () => http.post('/study/quests/swap'),
+  openChest: () => http.post('/study/quests/chest'),
+  boardOptOut: (optOut) => http.put('/study/board-opt-out', { opt_out: optOut }),
 }
 
 export const planApi = {

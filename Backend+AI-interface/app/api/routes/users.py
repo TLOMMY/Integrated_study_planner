@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import Response
 
 from app.api.deps import DB, CurrentUser
 from app.core import ratelimit
 from app.core.config import settings
 from app.core.errors import ApiError, ok
-from app.core.security import hash_password, token_payload, verify_password
+from app.core.security import current_remember, hash_password, token_payload, verify_password
 from app.models import (
     AiProvider, FocusRecord, ImportLog, StudyPlan, StudyTask, Timetable, TimetableSet, User, UserAchievement, XpEvent,
 )
@@ -44,7 +44,7 @@ def update_me(payload: UserUpdateIn, user: CurrentUser, db: DB):
 
 
 @router.put("/me/password", summary="修改密码（其他设备上的登录随即失效）")
-def change_password(payload: PasswordIn, user: CurrentUser, db: DB):
+def change_password(payload: PasswordIn, user: CurrentUser, db: DB, request: Request):
     _no_demo(user, "修改密码")
     if not verify_password(payload.old_password, user.hashed_password):
         raise ApiError(400, "原密码不正确")
@@ -54,7 +54,7 @@ def change_password(payload: PasswordIn, user: CurrentUser, db: DB):
     user.token_version = int(user.token_version or 0) + 1
     db.commit()
     # 当前设备换发新凭证，继续保持登录
-    return ok(token_payload(user), "密码已修改，其他设备需要重新登录")
+    return ok(token_payload(user, current_remember(request)), "密码已修改，其他设备需要重新登录")
 
 
 @router.put("/me/email", summary="换绑邮箱（需验证密码）")
@@ -106,10 +106,10 @@ def change_phone(payload: PhoneChangeIn, user: CurrentUser, db: DB):
 
 
 @router.post("/me/logout-all", summary="退出所有设备（所有旧凭证失效，当前设备换发新凭证）")
-def logout_all(user: CurrentUser, db: DB):
+def logout_all(user: CurrentUser, db: DB, request: Request):
     user.token_version = int(user.token_version or 0) + 1
     db.commit()
-    return ok(token_payload(user), "已退出其他所有设备")
+    return ok(token_payload(user, current_remember(request)), "已退出其他所有设备")
 
 
 @router.put("/me/onboarding", summary="标记新手教程已看完 / 重置")

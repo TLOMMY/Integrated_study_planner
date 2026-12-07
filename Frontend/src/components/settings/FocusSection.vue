@@ -3,7 +3,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import MusicLibrary from './MusicLibrary.vue'
-import { NOISES, guardEnabled, setGuardEnabled, setStrictEnabled, strictEnabled } from '@/utils/noise'
+import { NOISES, noiseLocked, guardEnabled, setGuardEnabled, setStrictEnabled, strictEnabled } from '@/utils/noise'
+import { useGameStore } from '@/stores/game'
 import { playlistKey } from '@/utils/music'
 import { library, playlistForKey, reloadLibrary } from '@/composables/useMusicLibrary'
 import { useFocusStore } from '@/stores/focus'
@@ -13,6 +14,7 @@ import {
   screenOffCounts, setLockScreenEnabled, setScreenOffCounts,
 } from '@/utils/focusNative'
 
+const game = useGameStore()
 const focus = useFocusStore()
 const ui = useUiStore()
 const guard = ref(guardEnabled())
@@ -89,7 +91,7 @@ onBeforeUnmount(() => {
           <span class="block text-[11px] text-ink-mute">开始专注时自动播放，暂停 / 结束时跟着停；白噪音本机实时生成，不消耗流量{{ previewing ? ' · 试听中' : '' }}</span>
         </span>
       </div>
-      <div class="mt-3 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="默认白噪音">
+      <div class="mt-3 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="默认白噪音">
         <button
           v-for="n in NOISES"
           :key="n.key"
@@ -98,9 +100,11 @@ onBeforeUnmount(() => {
           :aria-checked="focus.noiseKind === n.key"
           class="flex flex-col items-center gap-1 rounded-2xl py-2 text-[11px] font-bold transition"
           :class="focus.noiseKind === n.key ? 'bg-primary-light text-primary ring-1 ring-primary/30' : 'bg-background text-ink-soft'"
+          :disabled="noiseLocked(n, game.level?.level)"
+          :title="noiseLocked(n, game.level?.level) ? `Lv.${n.level} 解锁${n.label}` : n.label"
           @click="pick(n.key)"
         >
-          <Icon :icon="n.icon" width="18" />{{ n.label }}
+          <Icon :icon="noiseLocked(n, game.level?.level) ? 'lucide:lock' : n.icon" width="18" />{{ noiseLocked(n, game.level?.level) ? `Lv.${n.level}` : n.label }}
         </button>
       </div>
       <div v-if="library.playlists.length" class="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="或播放我的歌单">

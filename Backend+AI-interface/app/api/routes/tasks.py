@@ -4,6 +4,7 @@
 /task/complete/{id}、/task/delete/{id}，新增 /task/uncomplete/{id}。
 """
 
+from collections import defaultdict
 from datetime import timedelta
 from typing import Literal, Optional
 
@@ -15,11 +16,18 @@ from app.api.deps import DB, CurrentUser
 from app.core import timeutil
 from app.core.errors import ApiError, ok
 from app.models import FocusRecord, StudyTask
-from app.schemas import TaskBatchIn, TaskChecklistIn, TaskIn, TaskListRenameIn, TaskUpdateIn
-from app.services import aliases
+from app.schemas import (
+    TaskBatchIn, TaskChecklistIn, TaskIn, TaskListRenameIn, TaskMoveToDayIn, TaskPostponeIn, TaskScheduleIn, TaskUpdateIn,
+)
+from app.services import aliases, reschedule
 from app.services import tasks as task_service
 
 router = APIRouter(prefix="/task", tags=["任务"])
+
+
+def _check_deadline(due: Optional[str], deadline: Optional[str]) -> None:
+    if due and deadline and due > deadline:
+        raise ApiError(422, "排定的日期不能晚于最晚截止日")
 
 View = Literal["today", "upcoming", "overdue", "completed", "range", "all", "inbox", "future"]
 # upcoming = 以后的 + 没有日期的（1.1 的"即将"，已安装的旧版 App 还在用，含义不变）；
@@ -117,6 +125,7 @@ def create_task(payload: TaskIn, user: CurrentUser, db: DB):
     if payload.plan_id is not None:
         task_service.get_owned_plan(db, user, payload.plan_id)
     due = payload.due_date or (timeutil.today().isoformat() if payload.start_time else None)
+    _check_deadline(due, payload.deadline)
     task = StudyTask(
         user_id=user.id,
         plan_id=payload.plan_id,
@@ -127,6 +136,8 @@ def create_task(payload: TaskIn, user: CurrentUser, db: DB):
         repeat_rule=payload.repeat_rule,
         source=payload.source,
         status="todo",
+        location=(payload.location or "").strip() or None,
+        deadline=payload.deadline or None,
     )
     task_service.apply_schedule(task, due, payload.start_time, payload.duration_minutes)
     task_service.apply_extras(task, payload.model_dump(exclude_unset=True))
@@ -145,6 +156,10 @@ def update_task(task_id: int, payload: TaskUpdateIn, user: CurrentUser, db: DB):
     for field in ("title", "subject", "note", "priority", "repeat_rule", "plan_id"):
         if field in changes and (changes[field] is not None or field in ("plan_id", "subject", "note")):
             setattr(task, field, changes[field])
+    if "location" in changes:
+        task.location = (changes["location"] or "").strip() or None
+    if "deadline" in changes:
+        task.deadline = changes["deadline"] or None
     if {"due_date", "start_time", "duration_minutes"} & changes.keys():
         due = changes["due_date"] if "due_date" in changes else task.due_date
         start = (
@@ -155,11 +170,16 @@ def update_task(task_id: int, payload: TaskUpdateIn, user: CurrentUser, db: DB):
         if start and not due:
             due = timeutil.today().isoformat()
         duration = changes.get("duration_minutes") or int(task.duration_minutes or 30)
+        if duration != int(task.duration_minutes or 30):
+            task_service.snapshot_estimate(task)
         old_anchor = task_service.task_anchor(task)
+        old_due = task.due_date
         task_service.apply_schedule(task, due, start, duration)
         # 没有同时改提醒时，提醒跟着任务一起平移
         if "remind_at" not in changes:
             task_service.shift_reminder(task, old_anchor)
+        reschedule.record_due_change(db, user, task, old_due, task.due_date, "edit")
+    _check_deadline(task.due_date, task.deadline)
     task_service.apply_extras(task, changes)
     db.commit()
     db.refresh(task)
@@ -250,7 +270,7 @@ def uncomplete_task(task_id: int, user: CurrentUser, db: DB):
     return ok(result, "已恢复为未完成")
 
 
-@router.post("/batch", summary="批量删除 / 移动任务（移动时保留原来的时刻与时长）")
+@router.post("/batch", summary="批量删除 / 移动任务（移动时原时刻空着就保留，否则在当天空闲段里依次排开）")
 def batch_tasks(payload: TaskBatchIn, user: CurrentUser, db: DB):
     ids = list(dict.fromkeys(payload.ids))
     tasks = db.query(StudyTask).filter(StudyTask.user_id == user.id, StudyTask.id.in_(ids)).all()
@@ -264,19 +284,79 @@ def batch_tasks(payload: TaskBatchIn, user: CurrentUser, db: DB):
         db.commit()
         return ok({"ids": ids, "count": len(ids)}, f"已删除 {len(ids)} 个任务")
     target = timeutil.parse_date(payload.due_date, None) if payload.due_date else None
+    by_day = defaultdict(list)
     for task in tasks:
         if target:
             day = target
         else:
             base = timeutil.parse_date(task.due_date, None) or timeutil.today()
             day = base + timedelta(days=payload.shift_days)
-        start_hm = task.start_time.strftime("%H:%M") if task.start_time else None
-        old_anchor = task_service.task_anchor(task)
-        task_service.apply_schedule(task, day.isoformat(), start_hm, int(task.duration_minutes or 25))
-        task_service.shift_reminder(task, old_anchor)
+        by_day[day].append(task)
+    untimed = []
+    for day, group in sorted(by_day.items()):
+        # 用户明确选了这一天：排不进空闲段的改成当天不定时，不留在原处
+        untimed += reschedule.place_on_day(db, user, group, day, kind="move", untimed_overflow=True)["untimed"]
     db.commit()
     label = target.strftime("%m/%d") if target else f"{'后' if payload.shift_days > 0 else '前'} {abs(payload.shift_days)} 天"
-    return ok({"ids": ids, "count": len(ids)}, f"已把 {len(ids)} 个任务移到{label}")
+    message = f"已把 {len(ids)} 个任务移到{label}"
+    if untimed:
+        message += f"，其中 {len(untimed)} 个当天没有空闲时段，已改为不定时"
+    return ok({"ids": ids, "count": len(ids), "untimed": [t.id for t in untimed]}, message)
+
+
+@router.post("/move-to-day", summary="把任务挪到某天（如逾期移到今天），定时任务在空闲段里依次排开，排不下的留在原处")
+def move_to_day(payload: TaskMoveToDayIn, user: CurrentUser, db: DB):
+    day = timeutil.parse_date(payload.date)
+    if day < timeutil.today():
+        raise ApiError(422, "不能移到已经过去的日期")
+    ids = list(dict.fromkeys(payload.ids))
+    tasks = db.query(StudyTask).filter(StudyTask.user_id == user.id, StudyTask.id.in_(ids),
+                                       StudyTask.completed.is_(False)).all()
+    if not tasks:
+        raise ApiError(404, "没有需要移动的任务，请刷新后重试")
+    result = reschedule.place_on_day(db, user, tasks, day, kind="move")
+    db.commit()
+    moved, overflow = result["moved"], result["overflow"]
+    label = "今天" if day == timeutil.today() else day.strftime("%m/%d")
+    message = f"已将 {len(moved)} 个任务移到{label}" if moved else f"{label}已经排不下了"
+    if overflow:
+        message += f"，还有 {len(overflow)} 个排不下"
+    return ok({"moved": [t.id for t in moved], "overflow": [{"id": t.id, "title": t.title} for t in overflow],
+               "date": day.isoformat()}, message)
+
+
+@router.post("/postpone/{task_id}", summary="一键推迟：今天稍后 / 明天 / 选日期；不超过最晚截止日，那天排不下时顺延")
+def postpone_task(task_id: int, payload: TaskPostponeIn, user: CurrentUser, db: DB):
+    task = task_service.get_owned_task(db, user, task_id)
+    result = reschedule.postpone(db, user, task, payload.target, payload.date)
+    db.commit()
+    return ok(result, result["message"])
+
+
+@router.get("/postpones/{task_id}", summary="任务的推迟记录（只本人可见）")
+def task_postpones(task_id: int, user: CurrentUser, db: DB):
+    task = task_service.get_owned_task(db, user, task_id)
+    return ok(reschedule.postpone_history(db, user, task))
+
+
+@router.post("/schedule", summary="按给定的日期 / 时刻逐个改期（自动分散确认、撤销、移到收集箱）")
+def schedule_tasks(payload: TaskScheduleIn, user: CurrentUser, db: DB):
+    result = reschedule.apply_schedule_items(db, user, [item.model_dump() for item in payload.items], payload.kind)
+    db.commit()
+    labels = {"spread": "已重新分散", "undo": "已撤销", "inbox": "已移到收集箱"}
+    return ok(result, f"{labels[payload.kind]} {len(result['before'])} 个任务")
+
+
+@router.get("/spread/preview", summary="自动分散预览：把逾期和多次推迟的任务平均分到截止日前的空闲段（不写库）")
+def spread_preview(user: CurrentUser, db: DB):
+    data = reschedule.spread_preview(db, user)
+    return ok(data, f"可以排开 {len(data['items'])} 个任务" if data["items"] else "没有需要分散的任务")
+
+
+@router.get("/lighten", summary="减负：低优先级、长时间没动的任务")
+def lighten(user: CurrentUser, db: DB):
+    items = reschedule.lighten_candidates(db, user)
+    return ok({"items": items, "total": len(items)})
 
 
 @router.delete("/delete/{task_id}", summary="删除任务")

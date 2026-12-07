@@ -29,7 +29,7 @@ from app.core.errors import ApiError
 from app.models import StudyPlan, StudyTask, User
 from app.services import prefs as prefs_service
 from app.services import schedule
-from app.services.tasks import apply_schedule, visible_tasks
+from app.services.tasks import apply_schedule, link_exam, visible_tasks
 
 logger = logging.getLogger("study_planner.ai")
 
@@ -555,6 +555,8 @@ def commit_draft(db: Session, user: User, draft: dict) -> dict:
             db.add(task)
         db.flush()
         db.refresh(plan)
+        link_exam(db, user, plan)
+        db.flush()
 
     saved, skipped = [], []
     for item in courses:

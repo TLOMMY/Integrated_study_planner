@@ -6,8 +6,12 @@ import { useTheme } from '@/composables/useTheme'
 import { openShortcutsHelp } from '@/composables/useShortcuts'
 import { useDesktop } from '@/composables/useDesktop'
 import { resolveVars } from '@/themes'
+import { useGameStore } from '@/stores/game'
 
 const { themes, system, choice, setTheme, a11y, setA11y } = useTheme()
+const game = useGameStore()
+// 等级解锁的主题：等级不够时锁住（已经在用的不收回）
+const locked = (t) => Boolean(t.level && (game.level?.level || 0) < t.level && choice.value !== t.id)
 const isDesktop = useDesktop()
 
 // 卡片预览：玻璃主题显示它的壁纸，普通主题显示底色；"跟随系统"为浅 / 深对半
@@ -36,8 +40,9 @@ const SWITCHES = [
           type="button"
           role="radio"
           :aria-checked="choice === t.id"
-          :title="t.description"
-          class="relative rounded-2xl border-2 p-2 text-left transition active:scale-[.97]"
+          :title="locked(t) ? `Lv.${t.level} 解锁` : t.description"
+          :disabled="locked(t)"
+          class="relative rounded-2xl border-2 p-2 text-left transition active:scale-[.97] disabled:opacity-55"
           :class="choice === t.id ? 'border-primary bg-primary-light' : 'border-ink-line/70 hover:border-primary/40'"
           :data-theme-option="t.id"
           @click="setTheme(t.id)"
@@ -57,7 +62,7 @@ const SWITCHES = [
             <span class="min-w-0 flex-1 truncate text-xs font-black" :class="choice === t.id ? 'text-primary' : 'text-ink'">{{ t.name }}</span>
             <Icon v-if="choice === t.id" icon="lucide:circle-check" width="14" class="shrink-0 text-primary" />
           </span>
-          <span class="block truncate text-[10px] text-ink-mute">{{ t.description }}</span>
+          <span class="block truncate text-[10px] text-ink-mute"><template v-if="locked(t)"><Icon icon="lucide:lock" width="10" class="mr-0.5 inline" />Lv.{{ t.level }} 解锁</template><template v-else>{{ t.description }}</template></span>
         </button>
       </div>
       <p class="mt-3 text-[11px] text-ink-mute">主题会保存到账号，换设备登录后自动使用同一主题</p>

@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from conftest import body
+from conftest import body, verified_focus
 
 from app.core import timeutil
 from app.core.database import SessionLocal
@@ -62,10 +62,10 @@ def test_group_join_leave_and_leaderboard(client, register):
     body(client.post("/groups/join", headers=outsider, json={"invite_code": "ZZZZZZ"}), 404)
 
     # 组员专注一次，组内排行第一；非组员看不到小组
-    body(client.post("/study/record", headers=member, json={"duration_minutes": 30}))
+    verified_focus(client, member, 30)
     board = body(client.get(f"/groups/{group['id']}", headers=owner))["leaderboard"]
     assert [e["user_id"] for e in board["entries"]] == [member_user["id"], owner_user["id"]]
-    assert board["entries"][0]["xp"] > 0 and board["entries"][1]["xp"] == 0 and board["me"]["rank"] == 2
+    assert board["entries"][0]["minutes"] == 30 and board["entries"][1]["minutes"] == 0 and board["me"]["rank"] == 2
     body(client.get(f"/groups/{group['id']}", headers=outsider), 404)
     assert body(client.get("/groups", headers=member))[0]["my_rank"] == 1
 
@@ -126,7 +126,7 @@ def test_freeze_auto_consumed_and_counts_as_studied(client, register):
     data = body(client.get("/streak/freezes", headers=headers))
     kinds = {(h["day"], h["kind"]) for h in data["history"]}
     assert (yesterday, "used") in kinds and ((today - timedelta(days=2)).isoformat(), "earned") in kinds
-    assert data["held"] == 0 and data["max"] == 3
+    assert data["held"] == 0 and data["max"] == 2
     db = SessionLocal()
     try:
         rows = db.query(StreakFreeze).filter(StreakFreeze.user_id == user["id"]).count()
@@ -232,7 +232,8 @@ def test_focus_record_dedup_by_session(client, register):
     headers, _ = register()
     body(client.put("/study/focus-state", headers=headers, json=_state("running", 1000)))
     first = body(client.post("/study/record", headers=headers, json={"duration_minutes": 25, "session_id": "s-1"}))
-    assert first["record"]["duration_minutes"] == 25
+    # 服务器刚记下开始时间就提交：按服务器计时只记 1 分钟（上报的 25 分钟被校正）
+    assert first["record"]["duration_minutes"] == 1 and first["record"]["reported_minutes"] == 25
     # 记录后服务器上的进行中状态被清空，另一台设备再提交同一轮不会重复计
     assert body(client.get("/study/focus-state", headers=headers))["state"] is None
     again = body(client.post("/study/record", headers=headers, json={"duration_minutes": 25, "session_id": "s-1"}))

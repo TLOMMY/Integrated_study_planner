@@ -4,6 +4,8 @@
  * - pink：粉红噪音（Paul Kellet 滤波，低频更多，听感柔和）
  * - brown：棕噪音（随机游走积分，像远处的瀑布 / 风声）
  * - rain：雨声近似（低通的棕噪音做底 + 带通白噪音做雨幕 + 随机"雨滴"颗粒）
+ * - waves：海浪（低通棕噪音，音量随约 9 秒一次的慢波起伏），Lv.10 解锁
+ * - fire：炉火（更低沉的棕噪音 + 稀疏的噼啪声），Lv.40 解锁
  *
  * 浏览器要求音频必须在用户手势里首次启动，因此 play() 应由按钮点击触发。
  *
@@ -19,7 +21,12 @@ export const NOISES = [
   { key: 'pink', label: '粉红噪音', icon: 'lucide:waves' },
   { key: 'brown', label: '棕噪音', icon: 'lucide:wind' },
   { key: 'rain', label: '雨声', icon: 'lucide:cloud-rain' },
+  { key: 'waves', label: '海浪', icon: 'lucide:waves', level: 10 },
+  { key: 'fire', label: '炉火', icon: 'lucide:flame-kindling', level: 40 },
 ]
+
+/** 等级不够时锁住（level 为当前等级；还没加载到等级时不锁，免得已经在用的人突然被换掉）。 */
+export const noiseLocked = (noise, level) => Boolean(noise.level && level && level < noise.level)
 
 const KIND_KEY = 'focus-noise'
 const VOLUME_KEY = 'focus-noise-volume'
@@ -70,7 +77,7 @@ function fillBuffer(ctx, kind) {
         b5 = -0.7616 * b5 - white * 0.016898
         data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11
         b6 = white * 0.115926
-      } else if (kind === 'brown' || kind === 'rain') {
+      } else if (kind === 'brown' || kind === 'rain' || kind === 'waves' || kind === 'fire') {
         last = (last + 0.02 * white) / 1.02
         data[i] = last * 3.5
       } else {
@@ -132,7 +139,7 @@ class NoisePlayer {
 
   gainFor(kind) {
     // 不同噪音的响度差别较大，统一到接近的听感
-    const base = { white: 0.35, pink: 0.6, brown: 0.7, rain: 0.8 }[kind] || 0.5
+    const base = { white: 0.35, pink: 0.6, brown: 0.7, rain: 0.8, waves: 0.9, fire: 0.85 }[kind] || 0.5
     return base * this.volume * this.volume
   }
 
@@ -183,12 +190,59 @@ class NoisePlayer {
       this.nodes.push(hiss)
       this.scheduleDrops()
     }
+    if (kind === 'waves' || kind === 'fire') {
+      const low = ctx.createBiquadFilter()
+      low.type = 'lowpass'
+      low.frequency.value = kind === 'waves' ? 700 : 380
+      source.connect(low)
+      tail = low
+    }
+    if (kind === 'waves') {
+      // 慢波：增益在 0.25–1 之间以约 0.11 Hz 起伏
+      const swell = ctx.createGain()
+      swell.gain.value = 0.62
+      const lfo = ctx.createOscillator()
+      lfo.frequency.value = 0.11
+      const depth = ctx.createGain()
+      depth.gain.value = 0.38
+      lfo.connect(depth).connect(swell.gain)
+      tail.connect(swell)
+      tail = swell
+      lfo.start()
+      this.nodes.push(lfo)
+    }
+    if (kind === 'fire') this.scheduleCrackles()
     tail.connect(this.master)
     source.start()
     this.nodes.push(source)
     this.master.gain.cancelScheduledValues(ctx.currentTime)
     this.master.gain.setTargetAtTime(this.gainFor(kind), ctx.currentTime, 0.4)
     return true
+  }
+
+  /** 炉火的噼啪声：稀疏、偏中低频的短脉冲。 */
+  scheduleCrackles() {
+    clearTimeout(this.dropTimer)
+    const ctx = this.ctx
+    const pop = dropBuffer(ctx)
+    const tick = () => {
+      if (this.kind !== 'fire' || !this.ctx) return
+      const count = Math.random() < 0.6 ? 1 : 2 + Math.floor(Math.random() * 3)
+      for (let i = 0; i < count; i++) {
+        const node = ctx.createBufferSource()
+        node.buffer = pop
+        node.playbackRate.value = 0.35 + Math.random() * 0.4
+        const band = ctx.createBiquadFilter()
+        band.type = 'bandpass'
+        band.frequency.value = 900 + Math.random() * 1400
+        const gain = ctx.createGain()
+        gain.gain.value = 0.25 + Math.random() * 0.45
+        node.connect(band).connect(gain).connect(this.master)
+        node.start(ctx.currentTime + Math.random() * 0.25)
+      }
+      this.dropTimer = setTimeout(tick, 250 + Math.random() * 900)
+    }
+    tick()
   }
 
   scheduleDrops() {

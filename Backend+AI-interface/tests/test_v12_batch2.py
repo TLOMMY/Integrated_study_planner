@@ -5,7 +5,7 @@
 
 import json
 
-from conftest import body
+from conftest import age_tasks, body
 from test_import_ai import _provider, _recognize, png_bytes
 from test_llm import completion, fake_llm  # noqa: F401 - fake_llm 是夹具
 
@@ -179,6 +179,7 @@ def test_reward_reports_first_check_in_of_the_day(client, register):
     headers, _ = register()
     task = body(client.post("/task/create", headers=headers, json={"title": "今天第一件事", "due_date": _future(0)}))
     other = body(client.post("/task/create", headers=headers, json={"title": "第二件事", "due_date": _future(0)}))
+    age_tasks(task["id"], other["id"])
     first = body(client.put(f"/task/complete/{task['id']}", headers=headers))
     assert first["reward"]["checked_in_now"] is True and first["reward"]["streak"]["active_today"] is True
     second = body(client.put(f"/task/complete/{other['id']}", headers=headers))

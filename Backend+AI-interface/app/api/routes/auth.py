@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.errors import ApiError, ok
 from app.core.security import get_optional_user, hash_password, token_payload, verify_password
 from app.models import User
-from app.schemas import EmailCodeIn, LoginIn, RegisterIn, ResetPasswordIn
+from app.schemas import EmailCodeIn, LoginIn, RefreshIn, RegisterIn, ResetPasswordIn
 from app.services import mail, schedule
 from app.services.accounts import CODE_COOLDOWN, CODE_TTL, issue_email_code, user_to_dict, verify_email_code
 
@@ -65,12 +65,12 @@ def login(payload: LoginIn, db: DB):
     ratelimit.reset(key)
     if not user.is_active:
         raise ApiError(403, "账号已被停用")
-    return ok({**token_payload(user), "user": user_to_dict(user)}, "登录成功")
+    return ok({**token_payload(user, payload.remember), "user": user_to_dict(user)}, "登录成功")
 
 
-@router.post("/refresh", summary="续期登录凭证")
-def refresh(user: CurrentUser):
-    return ok(token_payload(user), "凭证已续期")
+@router.post("/refresh", summary="续期登录凭证（勾选过 30 天内免登录的，续期后仍是 30 天）")
+def refresh(user: CurrentUser, payload: Optional[RefreshIn] = None):
+    return ok(token_payload(user, bool(payload and payload.remember)), "凭证已续期")
 
 
 @router.post("/demo", summary="一键体验演示账号")

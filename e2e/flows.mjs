@@ -45,6 +45,23 @@ export const FLOWS = [
     },
   },
   {
+    name: '推迟任务',
+    async run({ page, state }) {
+      // 新建的任务排在今天：卡片上的"推迟"→ 明天，以服务器为准确认日期变了、推迟次数 +1
+      await page.getByRole('button', { name: `推迟：${state.title}` }).first().click()
+      const sheet = page.getByRole('dialog', { name: '推迟到…' })
+      await sheet.getByRole('button', { name: /^明天/ }).click()
+      await sheet.waitFor({ state: 'detached' })
+      await page.waitForFunction(async (title) => {
+        const res = await fetch(`/api/task/list?view=all&q=${encodeURIComponent(title)}`, { headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` } })
+        const task = (await res.json()).data.items.find((t) => t.title === title)
+        const d = new Date(Date.now() + 86400000)
+        const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        return task && task.due_date === tomorrow && task.postpone_count === 1
+      }, state.title, { polling: 300 })
+    },
+  },
+  {
     name: '完成任务',
     async run({ page, state }) {
       // 新建的任务没有日期时在「即将」里，带今天日期时在「今天」里：先在当前列表找，找不到用搜索
@@ -99,6 +116,18 @@ export const FLOWS = [
         await page.getByRole('button', { name: label, exact: true, pressed: true }).filter({ visible: true }).first().waitFor()
         await page.getByText(check).first().waitFor()
       }
+    },
+  },
+  {
+    name: '成长页成就',
+    async run({ page, base }) {
+      await page.goto(`${base}/statistics`)
+      await page.getByRole('heading', { name: '成就' }).waitFor()
+      await page.getByText(/已发现 \d+\/\d+/).waitFor()
+      // 系列成就一行一个，点开能看到第几阶
+      await page.getByRole('button', { name: /学习天数/ }).first().click()
+      await page.getByText(/学习天数系列 · 第 \d 阶/).waitFor()
+      await page.keyboard.press('Escape')
     },
   },
   {

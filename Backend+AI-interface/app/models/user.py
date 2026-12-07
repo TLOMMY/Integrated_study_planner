@@ -61,6 +61,12 @@ class User(Base):
     # 注册时同意的隐私政策 / 用户协议版本与时间（旧客户端注册时为空）
     terms_version = Column(String(20), nullable=True)
     terms_agreed_at = Column(DateTime, nullable=True)
+    # 1.4：个人主页展示的成就（JSON 数组，最多 3 个成就 code），组员能看到
+    showcase = Column(Text, nullable=True)
+    # 退出周榜：自己不上榜，也不看别人的排名
+    board_opt_out = Column(Boolean, default=False)
+    # 1.4：个人主页展示的等级贴纸（JSON 数组，最多 3 个 key，如 lv02），组员和周榜里能看到
+    sticker_showcase = Column(Text, nullable=True)
 
     created_at = Column(DateTime, default=now)
     updated_at = Column(DateTime, default=now, onupdate=now)

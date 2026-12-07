@@ -5,7 +5,7 @@
  * - 静态资源（/assets/ 下带 hash 的 js/css）：缓存优先，文件名变了自然换新
  * - 接口请求（/api/）与跨域请求：一律不缓存，始终走网络；断网时的接口数据由前端 request.js 的本地缓存提供
  */
-const CACHE = 'study-planner-v4'
+const CACHE = 'study-planner-v6'
 const SHELL = ['/', '/manifest.webmanifest', '/app-icon.svg', '/icons/icon-192.png']
 
 /** 从 HTML / js 文本里找出 /assets/ 下的文件。 */
@@ -64,7 +64,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || SHELL.includes(url.pathname)) {
+  // 等级贴纸（/stickers/lvNN.svg）：缓存优先，看过一次断网也能显示
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/stickers/') || SHELL.includes(url.pathname)) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

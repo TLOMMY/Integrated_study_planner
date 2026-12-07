@@ -20,6 +20,8 @@ const busy = ref(false)
 const showPwd = ref(false)
 const error = ref('')
 const form = reactive({ name: '', account: '', password: '', code: '' })
+// 30 天内免登录：默认不勾选（公共电脑上不要勾）；本机记住上次的选择
+const remember = ref(localStorage.getItem('login-remember') === '1')
 const isLogin = computed(() => mode.value === 'login')
 
 // 服务器开启「注册必须验证邮箱」时，注册表单显示验证码
@@ -101,7 +103,10 @@ const submit = async () => {
   if (!isLogin.value && !agreed.value) return (error.value = '请先阅读并勾选同意《用户协议》和《隐私政策》')
   busy.value = true
   try {
-    if (isLogin.value) await auth.login(form.account.trim(), form.password)
+    if (isLogin.value) {
+      localStorage.setItem('login-remember', remember.value ? '1' : '0')
+      await auth.login(form.account.trim(), form.password, remember.value)
+    }
     else await auth.register({
       email: form.account.trim(), password: form.password, full_name: form.name.trim(),
       ...(form.code.trim() ? { code: form.code.trim() } : {}),
@@ -172,7 +177,10 @@ const demo = async () => {
           <input v-model="agreed" type="checkbox" class="mt-[3px] h-4 w-4 shrink-0 accent-primary" aria-label="同意用户协议和隐私政策" />
           <span>我已阅读并同意<RouterLink class="font-bold text-primary" :to="{ name: 'terms' }">《用户协议》</RouterLink>和<RouterLink class="font-bold text-primary" :to="{ name: 'privacy' }">《隐私政策》</RouterLink>，知悉 AI 功能会把相关内容发送给模型服务商处理</span>
         </label>
-        <div v-if="isLogin" class="-mt-1 flex justify-end">
+        <div v-if="isLogin" class="-mt-1 flex items-center justify-between gap-2">
+          <label class="flex cursor-pointer items-center gap-2 px-1 text-xs font-semibold text-ink-soft" title="在公共电脑上登录时不要勾选">
+            <input v-model="remember" type="checkbox" class="h-4 w-4 accent-primary" />30 天内免登录
+          </label>
           <RouterLink class="px-1 text-xs font-bold text-primary" :to="{ name: 'forgot', query: form.account.includes('@') ? { email: form.account.trim() } : {} }">忘记密码？</RouterLink>
         </div>
         <p v-if="error" class="flex items-center gap-1.5 rounded-2xl bg-danger-light px-4 py-2.5 text-xs font-bold text-danger" role="alert">

@@ -208,6 +208,20 @@
 - 语音输入在当前网络无法使用时自动隐藏麦克风按钮
 - 修复学期设置里开学日期与总周数输入框重叠、AI 对话附件按钮无响应等问题
 
+**1.4 · 推迟有预警，成就更耐玩**
+- 一键推迟：今天稍后、明天或选日期，自动找不冲突的空闲时段，不晚于最晚截止日；任务详情能看到推迟记录
+- 修复逾期任务移到今天、批量改日期后时间重叠的问题：原来的时间空着就保留，否则依次排开，当天排不下的会询问是否排到明天
+- 计划健康度：推迟变多、任务堆积或截止前排不下时提示，可以让 AI 重新规划、自动分散到截止日前、把不急的任务移到收集箱
+- 回归三步：断签或几天没学之后，专注 10 分钟、完成 1 个小任务、看一眼本周安排，断签后 2 天内完成还能接上连续记录
+- 成就改为系列分阶（专注、学习天数、守时、计划、坚持、应考），新增隐藏成就、获得人数、"下一个目标"，可以挑 3 个成就展示给小组同学
+- 任务新增地点，显示在日程和任务卡片上；学习计划可以关联考试
+- 完成任务算打卡时，任务要创建满 10 分钟、预计 10 分钟以上；断签保护卡最多存 2 张
+- 周榜改按本周有效专注分钟排名（专注时长以服务器计时为准，离线补交的不计入），显示"比上周的自己"和 5 / 10 小时周徽章，可以退出周榜
+- 每日任务：每天三项小任务，做完开宝箱；另有月度挑战（比上个月多一成）和学期限定成就
+- 等级称号排到 Lv.60，沿途解锁头像框、两款白噪音（海浪、炉火）和三款主题（墨竹、金榜、星河）
+- 完成任务的经验按预计时长计算，每天前 6 个全额；学习计划的经验按计划内的专注时长计算
+- 30 天内免登录（登录时勾选）；添加考试时按科目自动填写名称；今日目标卡片可查看说明并直接修改
+
 ### 本地运行
 
 环境要求：Python 3.11 及以上，Node.js 20 及以上，Git。
@@ -316,13 +330,13 @@ data-import/            课表解析原型与示例课表
 ### 测试
 
 ```bash
-cd Backend+AI-interface && python -m pytest     # 后端 324 个用例，使用临时数据库，不访问外网
-cd Frontend && npm test                          # 前端 57 个单元测试
+cd Backend+AI-interface && python -m pytest     # 后端 370 个用例，使用临时数据库，不访问外网
+cd Frontend && npm test                          # 前端 66 个单元测试
 cd Frontend && npm run build                     # 生产构建
 cd e2e && npm install && npm test                # 端到端测试，使用本机 Edge 浏览器
 ```
 
-后端测试覆盖认证与数据隔离、课表与导入、任务、成长激励、AI 助手与模型接入、账号安全、反馈与管理后台、回收站与批量操作，并包含前后端接口契约测试：前端调用的每一个接口都必须在后端存在，否则测试失败。端到端测试在电脑与手机两种尺寸下走通登录、任务、专注、日程切换、导入考试安排、AI 对话附件、主题切换与断网提示等核心流程。
+后端测试覆盖认证与数据隔离、课表与导入、任务、成长激励、AI 助手与模型接入、账号安全、反馈与管理后台、回收站与批量操作，并包含前后端接口契约测试：前端调用的每一个接口都必须在后端存在，否则测试失败。端到端测试在电脑与手机两种尺寸下走通登录、任务、推迟、专注、日程切换、成就、导入考试安排、AI 对话附件、主题切换与断网提示等核心流程。
 
 ### 路线图
 
@@ -335,6 +349,7 @@ cd e2e && npm install && npm test                # 端到端测试，使用本�
 | 1.1 | ✅ 正式版 | 功能完善与上线准备：多套课表、AI 删除与撤销、课表识别提速、简称搜索、音乐与语音输入、新手教程与使用手册、AI 用量上限与合规 |
 | 1.2 | ✅ 正式版 | 界面改版与智能排程：珊瑚色玻璃质感界面、时间轴日程、一键排今天、收集箱、考试安排导入、AI 对话附件、异地备份 |
 | 1.3 | ✅ 正式版 | 少填一点，识别更准：一句话添加、滑动切换与拖动排程、表格化考试与课表识别、多班级合并、讲义知识点、自定义头像、锁屏倒计时 |
+| 1.4 | ✅ 正式版 | 推迟有预警，成就更耐玩：一键推迟、改期不重叠、计划健康度与自动分散、回归三步、系列与隐藏成就、成就展示、任务地点、专注周榜、每日任务、等级称号 |
 
 ### 团队
 
@@ -511,6 +526,20 @@ See the [Chinese section](#功能截图) above for desktop and mobile screenshot
 - The microphone button hides itself when voice input is unavailable on the current network
 - Fixes the overlapping start-date and total-weeks fields in semester settings and the unresponsive attachment button in AI chat
 
+**1.4 · Postpone with a warning, achievements that last**
+- One-tap postpone: later today, tomorrow or a chosen date, placed in a free slot that does not clash, never past the task's deadline; the task shows its postpone history
+- Fixes overlapping times after moving overdue tasks to today or moving tasks in bulk: the original time is kept when free, otherwise tasks are laid out one after another, and anything that does not fit asks before moving to tomorrow
+- Plan health: when postponing piles up or tasks no longer fit before their deadlines, the schedule offers to re-plan with AI, spread tasks across the days before the deadline, or move low-priority tasks to the inbox
+- Comeback steps: after a broken streak or a few days off, focus for 10 minutes, finish one small task and glance at the week; finishing within 2 days of the break restores the streak
+- Achievements are now tiered series (focus, study days, on time, plans, streak, exam prep), with hidden achievements, how many people earned each, a "next goal" card and up to 3 achievements shown to group members
+- Tasks have a location shown on the schedule and task cards; study plans can be linked to an exam
+- A completed task counts as a check-in only if it was created at least 10 minutes earlier and estimated at 10 minutes or more; streak freezes cap at 2
+- The weekly board now ranks by effective focus minutes this week (timed by the server; focus submitted offline is not counted), shows how you compare with last week and awards 5-hour and 10-hour weekly badges; you can leave the board
+- Daily quests: three small tasks a day with a chest when all are done, plus a monthly challenge (10% more than last month) and limited achievements for each semester
+- Level titles now run to Lv.60, unlocking avatar frames, two focus sounds (waves, fireplace) and three themes (Ink Bamboo, Gold List, Star River) along the way
+- Task XP follows the estimated length, with full XP for the first 6 tasks each day; study plan XP follows the focus time spent inside the plan
+- Stay signed in for 30 days (tick the box when signing in); new exams fill in their name from the subject; the daily goal card explains the goal and links to its setting
+
 ### Run locally
 
 Requires Python 3.11+, Node.js 20+ and Git.
@@ -607,13 +636,13 @@ data-import/            Timetable parsing prototypes and a sample timetable
 ### Tests
 
 ```bash
-cd Backend+AI-interface && python -m pytest     # 324 backend cases, temporary database, no network access
-cd Frontend && npm test                          # 57 frontend unit tests
+cd Backend+AI-interface && python -m pytest     # 370 backend cases, temporary database, no network access
+cd Frontend && npm test                          # 66 frontend unit tests
 cd Frontend && npm run build                     # production build
 cd e2e && npm install && npm test                # end-to-end tests using the local Edge browser
 ```
 
-Backend tests cover authentication and data isolation, timetable and import, tasks, motivation, the AI assistant and model integration, account security, feedback and the admin console, recycle bin and bulk actions, plus a contract test that fails if the frontend calls any endpoint the backend does not provide. End-to-end tests run the core flows (sign-in, tasks, focus, calendar views, exam schedule import, AI attachments, theme switching, offline notice) at desktop and phone sizes.
+Backend tests cover authentication and data isolation, timetable and import, tasks, motivation, the AI assistant and model integration, account security, feedback and the admin console, recycle bin and bulk actions, plus a contract test that fails if the frontend calls any endpoint the backend does not provide. End-to-end tests run the core flows (sign-in, tasks, postponing, focus, calendar views, achievements, exam schedule import, AI attachments, theme switching, offline notice) at desktop and phone sizes.
 
 ### Roadmap
 
@@ -626,6 +655,7 @@ Backend tests cover authentication and data isolation, timetable and import, tas
 | 1.1 | ✅ Released | Refinement and launch readiness: multiple timetables, AI deletion with undo, faster timetable recognition, abbreviation search, music and voice input, onboarding and manual, AI usage limits and compliance |
 | 1.2 | ✅ Released | Redesign and smarter scheduling: coral glass interface, timeline schedule, plan my day, inbox, exam schedule import, AI attachments, off-site backup |
 | 1.3 | ✅ Released | Less typing, better recognition: one-line add, swipe and drag scheduling, table-aware exam and timetable recognition, class merging, handout key points, custom avatars, lock-screen countdown |
+| 1.4 | ✅ Released | Postpone with a warning, achievements that last: one-tap postpone, no more overlapping reschedules, plan health and auto-spread, comeback steps, tiered and hidden achievements, achievement showcase, task locations, focus-based weekly board, daily quests, level titles |
 
 ### Team
 

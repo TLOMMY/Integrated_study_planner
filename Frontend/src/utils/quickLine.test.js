@@ -31,6 +31,18 @@ test('任务：连写没分开时报错并给示例', () => {
   assert.match(r.error, /例如/)
 })
 
+test('任务：12.9、时间段算时长、英文时长', () => {
+  const r = parseTaskLine('小组讨论 12.9 14:00-15:00', ref)
+  assert.ok(r.ok, r.error)
+  assert.deepEqual([r.data.title, r.data.due_date, r.data.start_time, r.data.duration_minutes], ['小组讨论', '2026-12-09', '14:00', 60])
+  const h = parseTaskLine('背单词 明天 1h', ref)
+  assert.ok(h.ok, h.error)
+  assert.equal(h.data.duration_minutes, 60)
+  assert.equal(parseTaskLine('背单词 60min', ref).data.duration_minutes, 60)
+  assert.equal(parseTaskLine('背单词 60 min', ref).data.duration_minutes, 60)
+  assert.equal(parseTaskLine('复习高数60min', ref).ok, false)
+})
+
 test('课程：名称 + 教室 + 星期节次 + 周数', () => {
   const r = parseCourseLine('离散数学 A1205 周三3-4节 1-16周', { total: 20 })
   assert.ok(r.ok, r.error)

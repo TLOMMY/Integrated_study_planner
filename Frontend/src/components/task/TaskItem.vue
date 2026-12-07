@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import { priorityMeta } from '@/utils/task'
 import TaskCheck from '@/components/motion/TaskCheck.vue'
+import PostponeSheet from './PostponeSheet.vue'
 import { relativeDay } from '@/utils/dates'
 import { useTasksStore } from '@/stores/tasks'
 import { isBilibili, linkHost, remindLabel, taskLinks } from './extras'
@@ -34,6 +35,9 @@ const tags = computed(() => props.task.tags || [])
 const stepsDone = computed(() => props.task.checklist_done ?? checklist.value.filter((item) => item.done).length)
 const hasBili = computed(() => links.value.some(isBilibili))
 const showRemind = computed(() => props.task.remind_at && !props.task.completed)
+// 一键推迟：有日期、还没完成的任务才有
+const postponing = ref(false)
+const canPostpone = computed(() => !props.task.completed && !props.selectable && Boolean(props.task.due_date))
 </script>
 
 <template>
@@ -78,6 +82,7 @@ const showRemind = computed(() => props.task.remind_at && !props.task.completed)
             </span>
             <span v-if="timeText" class="inline-flex items-center gap-0.5"><Icon icon="lucide:clock" width="12" />{{ timeText }}</span>
             <span v-else class="inline-flex items-center gap-0.5"><Icon icon="lucide:hourglass" width="12" />{{ task.duration_minutes }} 分钟</span>
+            <span v-if="task.location" class="inline-flex min-w-0 max-w-[140px] items-center gap-0.5"><Icon icon="lucide:map-pin" width="12" class="shrink-0" /><span class="truncate">{{ task.location }}</span></span>
             <span v-if="showRemind" class="inline-flex items-center gap-0.5 text-flame" :title="`提醒：${task.remind_at.replace('T', ' ')}`"><Icon icon="lucide:bell" width="12" />{{ remindLabel(task.remind_at) }}</span>
             <span v-if="task.subject" class="rounded-md bg-primary-light px-1.5 py-0.5 font-bold text-primary">{{ task.subject }}</span>
             <span v-if="task.list_name" class="inline-flex min-w-0 max-w-[120px] items-center gap-0.5 font-semibold text-ink-soft">
@@ -125,6 +130,16 @@ const showRemind = computed(() => props.task.remind_at && !props.task.completed)
           <Icon icon="lucide:flag" width="13" />{{ priority.label }}
         </span>
         <button
+          v-if="canPostpone"
+          class="flex h-8 w-8 items-center justify-center rounded-full text-ink-mute transition hover:bg-background hover:text-primary"
+          type="button"
+          :aria-label="`推迟：${task.title}`"
+          title="推迟"
+          @click="postponing = true"
+        >
+          <Icon icon="lucide:calendar-clock" width="15" />
+        </button>
+        <button
           v-if="!task.completed && !selectable"
           class="flex h-8 w-8 items-center justify-center rounded-full bg-primary-light text-primary transition hover:bg-primary hover:text-on-primary"
           type="button"
@@ -135,6 +150,7 @@ const showRemind = computed(() => props.task.remind_at && !props.task.completed)
         </button>
       </div>
     </div>
+    <PostponeSheet v-if="canPostpone" :open="postponing" :task="task" @close="postponing = false" @edit="postponing = false; emit('open', task)" />
 
     <ul v-if="panel === 'steps' && !selectable" class="space-y-0.5 border-t border-ink-line/60 px-3.5 py-2 pl-[50px]">
       <li v-for="item in checklist" :key="item.id">

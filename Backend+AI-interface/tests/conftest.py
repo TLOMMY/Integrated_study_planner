@@ -21,6 +21,8 @@ os.environ["ADMIN_EMAILS"] = "admin@example.com"
 # 邮件只记录在内存里（app.services.mail 读取），反馈通知不发出；测试绝不访问外网
 os.environ["MAIL_BACKEND"] = "memory"
 os.environ["FEEDBACK_WEBHOOK"] = ""
+# 1.4 任务 / 计划经验新规则：测试里一律按新规则算
+os.environ["XP_RULES_FROM"] = "2000-01-01"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -65,3 +67,51 @@ def body(response, status: int = 200):
     assert response.status_code == status, payload
     assert payload["code"] == status and isinstance(payload["message"], str)
     return payload["data"]
+
+
+def age_tasks(*task_ids, minutes: int = 15):
+    """把任务的创建时间往前挪（完成任务算打卡要求创建满 10 分钟，测试里建完马上勾掉时用）。"""
+    from datetime import timedelta
+
+    from app.core.database import SessionLocal
+    from app.models import StudyTask
+
+    db = SessionLocal()
+    try:
+        for task in db.query(StudyTask).filter(StudyTask.id.in_(task_ids)):
+            task.created_at = task.created_at - timedelta(minutes=minutes)
+        db.commit()
+    finally:
+        db.close()
+
+
+_session_seq = [0]
+
+
+def verified_focus(client, headers, minutes: int, **extra) -> dict:
+    """
+    提交一次"服务器校验过"的专注：先上报进行中（服务器记下开始时间），再把开始时间往前挪 minutes 分钟，最后提交。
+    周榜只算校验过的专注，测试里要上榜时用它。
+    """
+    import json
+
+    from app.core import timeutil
+    from app.core.database import SessionLocal
+    from app.models import User
+
+    _session_seq[0] += 1
+    sid = f"t-{uuid.uuid4().hex[:8]}"
+    now_ms = int(timeutil.now().timestamp() * 1000) + _session_seq[0] * 1000 + 10 ** 7
+    body(client.put("/study/focus-state", headers=headers,
+                    json={"status": "running", "session_id": sid, "planned_minutes": max(1, minutes), "updated_at": now_ms}))
+    db = SessionLocal()
+    try:
+        user = next(u for u in db.query(User).filter(User.focus_state.like(f"%{sid}%")))
+        state = json.loads(user.focus_state)
+        state["starts"][sid] -= minutes * 60000
+        user.focus_state = json.dumps(state)
+        db.commit()
+    finally:
+        db.close()
+    return body(client.post("/study/record", headers=headers,
+                            json={"duration_minutes": minutes, "planned_minutes": minutes, "session_id": sid, **extra}))

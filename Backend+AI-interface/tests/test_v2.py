@@ -79,8 +79,9 @@ def test_study_prefs_profile_and_planner_uses_them(client, auth):
     data = body(client.get("/users/me/study-prefs", headers=auth))
     assert data["prefs"]["mode"] == "auto" and data["effective"]["source"] == "default"
     evening = timeutil.now().replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=1)
-    for _ in range(7):
-        body(client.post("/study/record", headers=auth, json={"duration_minutes": 50, "started_at": evening.isoformat()}))
+    for i in range(7):
+        started = (evening - timedelta(days=i)).isoformat()
+        body(client.post("/study/record", headers=auth, json={"duration_minutes": 50, "started_at": started}))
     data = body(client.get("/users/me/study-prefs", headers=auth))
     assert data["profile"]["ranked"][0] == "evening" and data["effective"]["segments"][0] == "evening"
 

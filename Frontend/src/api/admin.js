@@ -17,6 +17,7 @@ export const adminApi = {
   resetPassword: (id) => http.post(`/admin/users/${id}/reset-password`),
   // 看板与错误
   dashboard: () => http.get('/admin/dashboard'),
+  focusAnomalies: (days = 30) => http.get('/admin/focus-anomalies', { params: { days } }),
   errors: (params) => http.get('/admin/errors', { params }),
   removeError: (id) => http.delete(`/admin/errors/${id}`),
   // 设置

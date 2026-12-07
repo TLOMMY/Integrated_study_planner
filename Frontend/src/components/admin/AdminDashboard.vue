@@ -10,10 +10,14 @@ const EChart = defineAsyncComponent(() => import('@/components/stats/EChart.vue'
 const emit = defineEmits(['go'])
 const ui = useUiStore()
 const data = ref(null)
+// 专注异常：单日超过 8 小时、单次正好 300 分钟、被服务器校正过的记录，人工确认
+const anomalies = ref([])
+const KIND = { day_over_8h: '单日超过 8 小时', exact_300: '单次正好 300 分钟', corrected: '时长被服务器校正' }
 
 const load = async () => {
   try {
     data.value = await adminApi.dashboard()
+    anomalies.value = (await adminApi.focusAnomalies()).items
   } catch (error) {
     ui.fail(error)
   }
@@ -119,6 +123,17 @@ const feedbackOption = computed(() => {
         <EChart :option="aiOption" :height="160" class="mt-2" />
       </section>
       <AdminAiUsage v-if="data.ai_usage" :usage="data.ai_usage" />
+      <section class="card p-4">
+        <h3 class="section-title">专注异常（近 30 天）</h3>
+        <p v-if="!anomalies.length" class="mt-2 text-xs text-ink-soft">没有需要确认的记录</p>
+        <ul v-else class="mt-2 divide-y divide-ink-line text-sm">
+          <li v-for="(a, i) in anomalies.slice(0, 50)" :key="i" class="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
+            <span class="num text-xs text-ink-mute">{{ a.date }}</span>
+            <span class="min-w-0 flex-1 truncate font-semibold">{{ a.name || `#${a.user_id}` }} <span class="text-xs font-normal text-ink-mute">{{ a.email }}</span></span>
+            <span class="text-xs text-ink-soft">{{ KIND[a.kind] }} · {{ a.minutes }} 分钟<template v-if="a.reported && a.reported !== a.minutes">（上报 {{ a.reported }}）</template></span>
+          </li>
+        </ul>
+      </section>
     </div>
   </div>
 </template>

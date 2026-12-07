@@ -60,7 +60,8 @@ def test_complete_is_idempotent_and_reversible(client, auth):
     total = reward["level"]["total_xp"]
     undone = body(client.put(f"/task/uncomplete/{task['id']}", headers=auth))
     assert undone["task"]["completed"] is False
-    assert undone["level"]["total_xp"] == total - 10
+    # 创建不满 10 分钟就完成的任务只给 1 XP，撤销时收回
+    assert undone["level"]["total_xp"] == total - 1
 
 
 def test_repeat_task_spawns_next_once(client, auth):

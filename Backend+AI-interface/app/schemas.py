@@ -31,6 +31,8 @@ class LoginIn(_Base):
     email: Optional[str] = None
     username: Optional[str] = None
     password: str = Field(min_length=1, max_length=64)
+    # 30 天内免登录（默认不勾选；公共电脑上不要勾）
+    remember: bool = False
 
     @model_validator(mode="after")
     def _need_identifier(self):
@@ -41,6 +43,16 @@ class LoginIn(_Base):
     @property
     def account(self) -> str:
         return (self.identifier or self.email or self.username or "").strip()
+
+
+class BoardOptOutIn(_Base):
+    opt_out: bool
+
+
+class RefreshIn(_Base):
+    """续期时带上登录时的选择：remember=True 续成 30 天，否则 24 小时。"""
+
+    remember: bool = False
 
 
 class UserUpdateIn(_Base):
@@ -208,6 +220,7 @@ class _TaskExtras(_Base):
 
 # 任务备注上限；AI 写入的备注（含学习资源链接）最多 2000 字，手动编辑时要能原样保存
 NOTE_MAX = 2000
+TASK_LOCATION_LEN = 100
 
 
 class TaskIn(_TaskExtras):
@@ -221,6 +234,8 @@ class TaskIn(_TaskExtras):
     repeat_rule: Literal["none", "daily", "weekdays", "weekly"] = "none"
     plan_id: Optional[int] = None
     source: Literal["manual", "quick"] = "manual"
+    location: Optional[str] = Field(default=None, max_length=TASK_LOCATION_LEN)
+    deadline: Optional[str] = Field(default=None, pattern=DATE_PATTERN)
 
 
 class TaskUpdateIn(_TaskExtras):
@@ -233,6 +248,51 @@ class TaskUpdateIn(_TaskExtras):
     priority: Optional[int] = Field(default=None, ge=0, le=3)
     repeat_rule: Optional[Literal["none", "daily", "weekdays", "weekly"]] = None
     plan_id: Optional[int] = None
+    location: Optional[str] = Field(default=None, max_length=TASK_LOCATION_LEN)
+    deadline: Optional[str] = Field(default=None, pattern=DATE_PATTERN)
+
+
+class TaskPostponeIn(_Base):
+    """一键推迟：今天稍后 / 明天 / 选日期（不超过最晚截止日）。"""
+
+    target: Literal["later", "tomorrow", "date"]
+    date: Optional[str] = Field(default=None, pattern=DATE_PATTERN)
+
+    @model_validator(mode="after")
+    def _date(self):
+        if self.target == "date" and not self.date:
+            raise ValueError("请选择要推迟到的日期")
+        return self
+
+
+class TaskMoveToDayIn(_Base):
+    """把一批任务挪到某天，定时任务在空闲段里依次排开；排不下的留在原处，返回给前端询问。"""
+
+    ids: List[int] = Field(min_length=1, max_length=200)
+    date: str = Field(pattern=DATE_PATTERN)
+
+
+class TaskScheduleItemIn(_Base):
+    id: int
+    due_date: Optional[str] = Field(default=None, pattern=DATE_PATTERN)
+    start_time: Optional[str] = Field(default=None, pattern=TIME_PATTERN)
+
+
+class TaskScheduleIn(_Base):
+    """按给定的日期 / 时刻逐个改期：spread 自动分散的确认、undo 撤销、inbox 移到收集箱。"""
+
+    items: List[TaskScheduleItemIn] = Field(min_length=1, max_length=100)
+    kind: Literal["spread", "undo", "inbox"] = "spread"
+
+
+class ShowcaseIn(_Base):
+    codes: List[str] = Field(default_factory=list, max_length=3)
+
+
+class StickerShowcaseIn(_Base):
+    """个人主页展示的等级贴纸 key（如 lv02），最多 3 张。"""
+
+    keys: List[str] = Field(default_factory=list, max_length=3)
 
 
 class TaskChecklistIn(_Base):
@@ -336,6 +396,8 @@ class PlanIn(_Base):
     end_date: Optional[str] = Field(default=None, pattern=DATE_PATTERN)
     # True：不设日期范围（如长期的学习路线）；否则没填的日期默认从今天起 7 天
     undated: bool = False
+    # 关联的考试（"应考"成就）
+    exam_id: Optional[int] = None
 
     @model_validator(mode="after")
     def _range(self):
@@ -352,6 +414,8 @@ class PlanUpdateIn(_Base):
     status: Optional[Literal["active", "completed", "archived"]] = None
     # True：清空日期范围
     undated: Optional[bool] = None
+    # 关联的考试；传 0 表示取消关联
+    exam_id: Optional[int] = None
 
 
 class IdsIn(_Base):

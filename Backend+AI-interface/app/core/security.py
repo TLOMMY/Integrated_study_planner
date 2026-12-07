@@ -34,25 +34,39 @@ def verify_password(plain_password: str, hashed_password: Optional[str]) -> bool
         return False
 
 
-def create_access_token(user: User, expires_minutes: Optional[int] = None) -> str:
-    minutes = expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
+def create_access_token(user: User, expires_minutes: Optional[int] = None, remember: bool = False) -> str:
+    minutes = expires_minutes or (settings.REMEMBER_DAYS * 24 * 60 if remember else settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
         "sub": str(user.id),
         "user_id": user.id,
         "username": user.username,
         # 改密码 / 退出全部设备后版本号 +1，旧凭证随即失效
         "ver": int(user.token_version or 0),
+        # 登录时勾选了"30 天内免登录"
+        "rem": bool(remember),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=minutes),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def token_payload(user: User) -> dict:
+def token_payload(user: User, remember: bool = False) -> dict:
+    minutes = settings.REMEMBER_DAYS * 24 * 60 if remember else settings.ACCESS_TOKEN_EXPIRE_MINUTES
     return {
-        "access_token": create_access_token(user),
+        "access_token": create_access_token(user, remember=remember),
         "token_type": "bearer",
-        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "expires_in": minutes * 60,
+        "remember": bool(remember),
     }
+
+
+def current_remember(request) -> bool:
+    """当前请求的凭证是不是"30 天内免登录"签发的（改密码、退出其他设备换发新凭证时沿用）。"""
+    header = request.headers.get("authorization", "")
+    token = header[7:] if header.lower().startswith("bearer ") else ""
+    try:
+        return bool(jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]).get("rem"))
+    except jwt.PyJWTError:
+        return False
 
 
 def get_current_user(

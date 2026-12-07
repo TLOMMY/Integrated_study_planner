@@ -12,7 +12,8 @@ from app.core import timeutil
 from app.core.errors import ApiError, ok
 from app.models import FocusRecord, StudyPlan
 from app.schemas import AiCommitIn, AiPlanIn, AutoPlanCommitIn, IdsIn, PlanIn, PlanUpdateIn
-from app.services import agenda, autoplan, gamification
+from app.services import agenda, autoplan, gamification, reschedule
+from app.services.exams import get_owned_exam
 from app.services.tasks import get_owned_plan, hard_delete_plan, plan_to_dict, purge_trash
 
 plans_router = APIRouter(prefix="/study-plans", tags=["学习计划"])
@@ -90,7 +91,8 @@ def create_plan(payload: PlanIn, user: CurrentUser, db: DB):
         end = payload.end_date or (timeutil.parse_date(start) + timedelta(days=6)).isoformat()
         days = (timeutil.parse_date(end) - timeutil.parse_date(start)).days + 1
     plan = StudyPlan(user_id=user.id, title=payload.title, goal=payload.goal, start_date=start, end_date=end,
-                     duration_days=days, status="active", source="manual")
+                     duration_days=days, status="active", source="manual",
+                     exam_id=get_owned_exam(db, user, payload.exam_id).id if payload.exam_id else None)
     db.add(plan)
     db.flush()
     reward = tracker.finish()
@@ -106,6 +108,9 @@ def update_plan(plan_id: int, payload: PlanUpdateIn, user: CurrentUser, db: DB):
         raise ApiError(409, "计划在回收站里，请先恢复再修改")
     changes = payload.model_dump(exclude_unset=True, exclude_none=True)
     undated = changes.pop("undated", None)
+    if "exam_id" in changes:
+        exam_id = changes.pop("exam_id")
+        plan.exam_id = get_owned_exam(db, user, exam_id).id if exam_id else None
     for field, value in changes.items():
         setattr(plan, field, value)
     if undated:
@@ -189,6 +194,16 @@ def auto_plan_preview(user: CurrentUser, db: DB, date: Optional[str] = None):
 def auto_plan_commit(payload: AutoPlanCommitIn, user: CurrentUser, db: DB):
     data = autoplan.commit(db, user, [item.model_dump() for item in payload.items])
     return ok(data, f"已加入 {data['ok_count']} 项" + (f"，{data['fail_count']} 项未加入" if data["fail_count"] else ""))
+
+
+@day_router.get("/health", summary="计划健康度：近 7 天推迟、多次推迟、未来负荷、截止前排不下、逾期，分 ok / notice / adjust 三档")
+def day_health(user: CurrentUser, db: DB):
+    return ok(reschedule.health(db, user))
+
+
+@day_router.get("/health/ai-prompt", summary="带去 AI 对话的重排说明：要重排的任务、截止日、未来 7 天的空闲时间")
+def day_health_prompt(user: CurrentUser, db: DB):
+    return ok({"prompt": reschedule.ai_prompt(db, user)})
 
 
 @home_router.get("/summary", summary="首页汇总：问候、下一节课、今日进度、连续打卡、等级")

@@ -37,7 +37,7 @@ def _resolve_sqlite_url(url: str) -> str:
 
 class Settings:
     APP_NAME = "智能学习规划系统"
-    APP_VERSION = "1.3.0"
+    APP_VERSION = "1.4.0"
 
     DATABASE_URL: str = _resolve_sqlite_url(_env("DATABASE_URL", default="sqlite:///./study_planner.db"))
 
@@ -46,6 +46,10 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
         _env("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "ACCESS_TOKEN_EXPIRE_MINUTES", default="1440")
     )
+    # 登录时勾选"30 天内免登录"的凭证有效天数（改密码 / 退出所有设备后照样立即失效）
+    REMEMBER_DAYS: int = int(_env("JWT_REMEMBER_DAYS", default="30"))
+    # 1.4 经验规则（任务 / 学习计划）从这天起生效，之前的流水不变；上线时设成上线后的第一个周一
+    XP_RULES_FROM: str = _env("XP_RULES_FROM", default="2026-12-07") or "2026-12-07"
 
     DEEPSEEK_API_KEY: Optional[str] = _env("DEEPSEEK_API_KEY")
     DEEPSEEK_API_URL: str = _env("DEEPSEEK_API_URL", default="https://api.deepseek.com/chat/completions")

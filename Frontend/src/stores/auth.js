@@ -2,14 +2,14 @@ import { defineStore } from 'pinia'
 import { authApi, userApi } from '@/api'
 import { tokenStorage } from '@/api/request'
 
-const decodeExp = (token) => {
+const decodeClaims = (token) => {
   try {
-    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    return payload.exp ? payload.exp * 1000 : null
+    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
   } catch {
-    return null
+    return {}
   }
 }
+const DAY = 24 * 3600 * 1000
 
 let refreshTimer = null
 
@@ -33,8 +33,9 @@ export const useAuthStore = defineStore('auth', {
       this.scheduleRefresh()
     },
 
-    async login(identifier, password) {
-      this._accept(await authApi.login(identifier, password))
+    /** remember：30 天内免登录（默认不勾选） */
+    async login(identifier, password, remember = false) {
+      this._accept(await authApi.login(identifier, password, remember))
     },
 
     async register(payload) {
@@ -84,16 +85,22 @@ export const useAuthStore = defineStore('auth', {
       this.user = await userApi.verifyEmail(code)
     },
 
-    /** 在凭证到期前自动续期，长时间挂着页面也不会突然掉线。 */
+    /**
+     * 在凭证到期前自动续期，长时间挂着页面也不会突然掉线。
+     * 勾选了"30 天内免登录"的凭证（rem）：签发超过一天就续一次，30 天从最近一次打开算起。
+     */
     scheduleRefresh() {
       clearTimeout(refreshTimer)
-      const exp = this.token && decodeExp(this.token)
+      const claims = this.token ? decodeClaims(this.token) : {}
+      const exp = claims.exp ? claims.exp * 1000 : null
       if (!exp) return
-      const delay = (exp - Date.now()) * 0.8
-      if (delay <= 0) return
+      const left = exp - Date.now()
+      if (left <= 0) return
+      const remember = Boolean(claims.rem)
+      const delay = remember && left < 29 * DAY ? 5000 : left * 0.8
       refreshTimer = setTimeout(async () => {
         try {
-          const data = await authApi.refresh()
+          const data = await authApi.refresh(remember)
           this.token = data.access_token
           tokenStorage.set(data.access_token)
           this.scheduleRefresh()

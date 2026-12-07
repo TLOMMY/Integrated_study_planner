@@ -182,6 +182,8 @@ export const useFocusStore = defineStore('focus', {
         if (freeze?.used?.length) ui.toast(`已用 ${freeze.used.length} 张保护卡保住连续记录`, 'success', 3200)
         else if (freeze?.earned?.length) ui.toast('连续学习满 7 天，获得 1 张断签保护卡', 'success', 3200)
         useHomeStore().refresh()
+        // version +1：成长页的本人数据和排行榜、日程页的健康度跟着刷新
+        useTasksStore().version++
         if (this.task) useTasksStore().loadToday().catch(() => {})
       } catch (error) {
         this.lastResult = { minutes, error: error.message, pending: true, distractions: this.distractions }

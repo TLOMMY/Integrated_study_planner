@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import dayjs from 'dayjs'
 import { taskApi } from '@/api'
 import { plannerApi } from '@/api/planner'
 import { todayStr } from '@/utils/dates'
@@ -145,10 +146,12 @@ export const useTasksStore = defineStore('tasks', {
       }
     },
 
-    /** 批量删除 / 移动（due_date 指定日期，或 shift_days 顺延 N 天；保留原来的时刻与时长）。 */
+    /** 批量删除 / 移动（due_date 指定日期，或 shift_days 顺延 N 天）。移动时原时刻空着就保留，否则后端在当天空闲段里排开。 */
     async batch(payload, message) {
       const result = await taskApi.batch(payload)
-      useUiStore().success(message || `已处理 ${result.count} 个任务`)
+      const untimed = result.untimed?.length || 0
+      if (untimed) useUiStore().toast(`${message || `已处理 ${result.count} 个任务`}，其中 ${untimed} 个当天没有空闲时段，已改为不定时`, 'info', 3200)
+      else useUiStore().success(message || `已处理 ${result.count} 个任务`)
       await this.afterChange()
       return result
     },
@@ -174,12 +177,44 @@ export const useTasksStore = defineStore('tasks', {
       }
     },
 
-    /** 把逾期任务一次性挪到今天。 */
+    /**
+     * 把逾期任务挪到今天：定时任务在今天的空闲段里依次排开，不再原样叠在同一时刻。
+     * 今天排不下的，问一句要不要排到明天。
+     */
     async moveOverdueToToday() {
-      const date = todayStr()
-      await Promise.all(this.overdue.map((task) => taskApi.update(task.id, { due_date: date })))
-      useUiStore().success(`已将 ${this.overdue.length} 个任务移到今天`)
+      const ui = useUiStore()
+      const ids = this.overdue.map((task) => task.id)
+      if (!ids.length) return
+      const result = await taskApi.moveToDay(ids, todayStr())
+      let moved = result.moved.length
+      if (result.overflow.length) {
+        const ok = await ui.confirm({
+          title: '今天排不下了',
+          message: `今天只排得下 ${moved} 个，剩下的 ${result.overflow.length} 个排到明天吗？`,
+          confirmText: '排到明天',
+          cancelText: '先留着',
+        })
+        if (ok) {
+          const tomorrow = dayjs().add(1, 'day').format('YYYY-MM-DD')
+          const rest = await taskApi.moveToDay(result.overflow.map((task) => task.id), tomorrow)
+          moved += rest.moved.length
+          if (rest.overflow.length) ui.toast(`还有 ${rest.overflow.length} 个明天也排不下，可以试试"自动分散"`, 'info', 3200)
+        }
+      }
+      if (moved) ui.success(`已重新安排 ${moved} 个任务`)
       await this.afterChange()
+    },
+
+    /** 一键推迟：target = later 今天稍后 / tomorrow 明天 / date 选日期。返回撤销函数。 */
+    async postpone(task, target, date) {
+      const result = await taskApi.postpone(task.id, target, date)
+      useUiStore().toast(result.message || '已推迟', result.rolled ? 'info' : 'success', 2600)
+      await this.afterChange()
+      const before = result.before
+      return async () => {
+        await taskApi.schedule([{ id: task.id, due_date: before.due_date, start_time: before.start_time }], 'undo')
+        await this.afterChange()
+      }
     },
   },
 })

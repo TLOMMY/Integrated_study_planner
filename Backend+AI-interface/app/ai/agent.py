@@ -30,7 +30,7 @@ from app.core.errors import ApiError
 from app.models import ChatMessage, Exam, FocusRecord, StudyPlan, StudyTask, Timetable, User
 from app.services import prefs as prefs_service
 from app.services import schedule
-from app.services.tasks import PRIORITY_LABELS, apply_schedule, get_owned_plan, visible_tasks
+from app.services.tasks import PRIORITY_LABELS, apply_schedule, get_owned_plan, link_exam, visible_tasks
 
 try:  # 联网搜索模块缺失或出错时不影响其他工具
     from app.ai import search as search_tools
@@ -778,6 +778,7 @@ def _apply_tasks(db: Session, user: User, items: List[dict], title: Optional[str
             plan.start_date, plan.end_date = days[0], days[-1]
             plan.duration_days = (timeutil.parse_date(days[-1]) - timeutil.parse_date(days[0])).days + 1
         plan.available_hours = round(sum(int(t.duration_minutes or 0) for t in plan.tasks) / 60)
+        link_exam(db, user, plan)
         db.flush()
     return {"results": results, "plan": plan if created else None}
 

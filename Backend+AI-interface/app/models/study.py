@@ -27,6 +27,8 @@ class StudyPlan(Base):
     start_date = Column(String(10), nullable=True)
     end_date = Column(String(10), nullable=True)
     completed_at = Column(DateTime, nullable=True)
+    # 关联的考试（"应考"成就：考试日前完成复习计划）；不设外键，考试删除后自然失效
+    exam_id = Column(Integer, nullable=True, index=True)
     # 回收站：删除时只记录时间，30 天后自动彻底删除
     deleted_at = Column(DateTime, nullable=True, index=True)
     created_at = Column(DateTime, default=now)
@@ -75,6 +77,17 @@ class StudyTask(Base):
     checklist = Column(Text, nullable=True)
     links = Column(Text, nullable=True)
     remind_at = Column(DateTime, nullable=True, index=True)
+
+    # 1.4：地点、最晚截止日、推迟次数、第一次排定的日期
+    location = Column(String(100), nullable=True)
+    deadline = Column(String(10), nullable=True)
+    postpone_count = Column(Integer, default=0)
+    first_due_date = Column(String(10), nullable=True)
+    # 完成时是否满足"完成任务算打卡"的条件（创建满 10 分钟、预计 ≥ 10 分钟）；为空的是 1.4 以前完成的，照旧算
+    checkin_ok = Column(Boolean, nullable=True)
+    # 当天 0 点时的预计时长（当天第一次改预计时长前记下原值），完成任务的经验按它算，临完成前改大没有用
+    estimate_snapshot = Column(Integer, nullable=True)
+    snapshot_date = Column(String(10), nullable=True)
     created_at = Column(DateTime, default=now)
     updated_at = Column(DateTime, default=now, onupdate=now)
 
@@ -146,6 +159,10 @@ class FocusRecord(Base):
     source = Column(String(40), default="timer")
     # 这一轮切出 App / 页面的次数（开了防切出时才记录；旧记录和未开启时为空）
     distractions = Column(Integer, nullable=True)
+    # 服务器校验：True 有服务器记下的开始时间并已按它校正；False 离线补交或没同步过（照常计经验，不进周榜）；旧记录为空
+    verified = Column(Boolean, nullable=True)
+    # 客户端原本上报的分钟数（被校正或扣掉重叠时与 duration_minutes 不同，管理后台核对用）
+    reported_minutes = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=now)
 
 

@@ -1,24 +1,39 @@
 <script setup>
-import { reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import BottomSheet from '@/components/common/BottomSheet.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
+import AvatarCropper from '@/components/common/AvatarCropper.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGameStore } from '@/stores/game'
 import { useHomeStore } from '@/stores/home'
+import { useStatsStore } from '@/stores/plans'
 import { useUiStore } from '@/stores/ui'
 import { reminderEnabled, setReminderEnabled } from '@/composables/useClassReminder'
+import { stickerSrc } from '@/utils/stickers'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const game = useGameStore()
 const ui = useUiStore()
+const stats = useStatsStore()
+const showcase = computed(() => stats.data?.showcase || [])
+const stickerShowcase = computed(() => stats.data?.sticker_showcase || [])
 
 const AVATARS = ['🦉', '🐼', '🦊', '🐱', '🐯', '🐧', '🐨', '🐸', '🦄', '🐳', '🐝', '🌱']
 const GOALS = [15, 30, 60, 90, 120, 180]
 
 const sheet = ref('')
+onMounted(() => {
+  if (!stats.data) stats.load().catch(() => {})
+  // 成长页"今日目标"的说明里点"去修改目标"：直接打开每日目标
+  if (route.query.goal) {
+    sheet.value = 'goal'
+    router.replace({ query: {} })
+  }
+})
 const name = ref('')
 const pwd = reactive({ old_password: '', new_password: '' })
 const saving = ref(false)
@@ -45,28 +60,44 @@ const save = async (payload, message = '已保存') => {
 // ---------------------------------------------------------------- 自定义头像（上传图片）
 const avatarInput = ref(null)
 const uploading = ref(false)
-const AVATAR_MAX = 5 * 1024 * 1024
+// 原图只在本机裁剪，真正上传的是裁好的 512px 图片，所以原图放宽到 20MB
+const AVATAR_MAX = 20 * 1024 * 1024
+const cropFile = ref(null)
 const pickAvatar = () => {
   if (auth.isDemo) return ui.toast('演示账号不能上传头像，注册自己的账号后再试', 'info')
   avatarInput.value?.click()
 }
-const onAvatarFile = async (event) => {
+const onAvatarFile = (event) => {
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file) return
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return ui.toast('头像只支持 png / jpg / webp 图片', 'warning')
-  if (file.size > AVATAR_MAX) return ui.toast('图片不能超过 5MB', 'warning')
+  if (file.size > AVATAR_MAX) return ui.toast('图片不能超过 20MB', 'warning')
+  sheet.value = ''
+  cropFile.value = file
+}
+const uploadCropped = async (file) => {
   uploading.value = true
   try {
     await auth.uploadAvatar(file)
     ui.success('头像已更新')
-    sheet.value = ''
+    cropFile.value = null
   } catch (error) {
     ui.fail(error)
   } finally {
     uploading.value = false
   }
 }
+const onCropError = () => {
+  cropFile.value = null
+  ui.toast('这张图片读不出来，换一张试试', 'warning')
+}
+
+// 点头像看大图，点笔才是更换
+const viewer = ref(false)
+const onViewerKey = (event) => event.key === 'Escape' && (viewer.value = false)
+watch(viewer, (open) => (open ? window.addEventListener('keydown', onViewerKey) : window.removeEventListener('keydown', onViewerKey)))
+onBeforeUnmount(() => window.removeEventListener('keydown', onViewerKey))
 const useEmoji = async (emoji) => {
   saving.value = true
   try {
@@ -114,10 +145,14 @@ const logout = async () => {
     <section class="bg-primary-light/60 px-5 pb-6 pt-[calc(var(--safe-top)+16px)]">
       <button class="icon-btn lg:invisible" type="button" aria-label="返回" @click="router.back()"><Icon icon="lucide:chevron-left" width="20" /></button>
       <div class="mt-2 flex flex-col items-center text-center">
-        <button class="relative flex h-24 w-24 items-center justify-center rounded-full bg-surface text-5xl shadow-soft" type="button" aria-label="更换头像" @click="sheet = 'avatar'">
-          <UserAvatar :user="auth.user" class="h-full w-full rounded-full" />
-          <span class="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-primary text-on-primary ring-4 ring-primary-light"><Icon icon="lucide:pencil" width="13" /></span>
-        </button>
+        <div class="relative h-24 w-24">
+          <button class="flex h-full w-full items-center justify-center rounded-full bg-surface text-5xl shadow-soft" type="button" aria-label="查看头像大图" @click="viewer = true">
+            <UserAvatar :user="auth.user" class="h-full w-full rounded-full" />
+          </button>
+          <button class="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-primary text-on-primary ring-4 ring-primary-light" type="button" aria-label="更换头像" @click="sheet = 'avatar'">
+            <Icon icon="lucide:pencil" width="14" />
+          </button>
+        </div>
         <button class="mt-3 flex items-center gap-1 text-xl font-black text-ink" type="button" @click="sheet = 'name'">
           {{ auth.displayName }}<Icon icon="lucide:pencil" width="14" class="text-ink-mute" />
         </button>
@@ -126,6 +161,17 @@ const logout = async () => {
           <span class="rounded-full bg-xp-light px-3 py-1 text-xs font-black text-xp">Lv.{{ game.level.level }}</span>
           <span class="rounded-full bg-flame-light px-3 py-1 text-xs font-black text-flame">🔥 {{ game.streak?.current ?? 0 }} 天</span>
         </div>
+        <!-- 展示的等级贴纸（组员和周榜里能看到） -->
+        <RouterLink v-if="stickerShowcase.length" to="/statistics" class="mt-3 flex items-center gap-2" aria-label="展示的贴纸，去成长页的贴纸册修改">
+          <img v-for="s in stickerShowcase" :key="s.key" :src="stickerSrc(s.key)" :alt="s.name" :title="s.name" class="h-10 w-10" draggable="false" />
+        </RouterLink>
+        <!-- 展示的成就（组员能看到） -->
+        <RouterLink v-if="stats.data" to="/statistics" class="mt-3 flex items-center gap-1.5" :aria-label="showcase.length ? '展示的成就，去成长页修改' : '挑几个成就展示'">
+          <span v-for="b in showcase" :key="b.code" class="inline-flex items-center gap-1 rounded-full bg-gold-light px-2.5 py-1 text-[11px] font-bold text-ink-soft">
+            <Icon :icon="b.icon" width="12" />{{ b.title }}
+          </span>
+          <span v-if="!showcase.length" class="text-[11px] font-semibold text-link">挑 3 个成就展示给组员</span>
+        </RouterLink>
       </div>
     </section>
 
@@ -191,7 +237,7 @@ const logout = async () => {
         <span v-else class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-light text-primary"><Icon :icon="uploading ? 'lucide:loader-circle' : 'lucide:image-up'" width="20" :class="uploading && 'animate-spin'" /></span>
         <span class="min-w-0 flex-1">
           <b class="block text-sm font-black text-ink">{{ uploading ? '正在上传…' : auth.user?.avatar_url ? '换一张图片' : '上传图片' }}</b>
-          <small class="block text-xs text-ink-mute">png / jpg / webp，5MB 以内，会裁成正方形</small>
+          <small class="block text-xs text-ink-mute">png / jpg / webp，20MB 以内，选好后可拖动、缩放裁剪</small>
         </span>
         <Icon icon="lucide:chevron-right" width="18" class="text-ink-mute" />
       </button>
@@ -239,5 +285,20 @@ const logout = async () => {
       </div>
       <template #footer><button class="btn-primary w-full" type="button" :disabled="saving" @click="changePassword">确认修改</button></template>
     </BottomSheet>
+
+    <AvatarCropper :file="cropFile" :busy="uploading" @close="cropFile = null" @confirm="uploadCropped" @error="onCropError" />
+
+    <!-- 头像大图 -->
+    <Teleport to="body">
+      <Transition enter-active-class="transition duration-200" enter-from-class="opacity-0" leave-active-class="transition duration-150" leave-to-class="opacity-0">
+        <div v-if="viewer" class="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-6 bg-black/80 p-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="头像大图" @click="viewer = false">
+          <UserAvatar :user="auth.user" class="aspect-square w-[min(78vw,20rem)] rounded-full bg-surface text-[8rem] shadow-2xl" />
+          <div class="flex gap-3" @click.stop>
+            <button class="btn bg-white/15 text-white" type="button" @click="viewer = false; sheet = 'avatar'"><Icon icon="lucide:pencil" width="16" />换头像</button>
+            <button class="btn bg-white text-ink" type="button" @click="viewer = false">关闭</button>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

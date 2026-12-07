@@ -76,6 +76,8 @@ async function main() {
 
   console.log(`→ 启动后端（临时库，端口 ${API_PORT}）`)
   const db = join(tmp, 'e2e.db').replace(/\\/g, '/')
+  // 截图脚本要直接改库造演示数据（逾期、推迟记录、断签）
+  process.env.SHOTS_DB = `sqlite:///${db}`
   const api = start('后端', PYTHON, ['-m', 'uvicorn', 'main:app', '--port', String(API_PORT)], {
     cwd: join(ROOT, 'Backend+AI-interface'),
     env: { ...process.env, DATABASE_URL: `sqlite:///${db}`, MAIL_BACKEND: 'memory', FEEDBACK_WEBHOOK: '', DEEPSEEK_API_KEY: '', ARK_API_KEY: '', SEED_DEMO: 'true' },
@@ -93,6 +95,19 @@ async function main() {
   await waitFor(`${BASE}/api/health`, '前端代理', web)
 
   const browser = await chromium.launch({ executablePath: EDGE })
+  // 预热：开发服务器第一次打开页面时要现编译全部模块，可能超过单步 10 秒的超时，先打开一次再开始计时
+  {
+    const warm = await browser.newPage()
+    await warm.goto(`${BASE}/login`, { timeout: 120000, waitUntil: 'load' }).catch(() => {})
+    await warm.close()
+  }
+  // npm run shots：不跑测试流程，按 shots.mjs 截取功能说明文档用的截图
+  if (process.argv.includes('--shots')) {
+    const { takeShots } = await import('./shots.mjs')
+    await takeShots({ browser, base: BASE, api: `http://127.0.0.1:${API_PORT}` })
+    await browser.close()
+    return
+  }
   let failed = 0
   let passed = 0
   try {

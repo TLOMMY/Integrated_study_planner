@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import { taskApi } from '@/api'
 import { useFocusSync } from '@/composables/useFocusSync'
-import { NOISES, guardEnabled } from '@/utils/noise'
+import { NOISES, noiseLocked, guardEnabled } from '@/utils/noise'
+import { useGameStore } from '@/stores/game'
 import { isPlaylistKey, playlistKey } from '@/utils/music'
 import { music, musicState } from '@/utils/musicPlayer'
 import { ensureLibrary, library, playlistForKey } from '@/composables/useMusicLibrary'
@@ -12,7 +13,9 @@ import { useFocusStore } from '@/stores/focus'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
 import { FOCUS_MAX, FOCUS_MIN } from '@/utils/task'
+import { QUOTES, QUOTE_INTERVAL } from '@/utils/quotes'
 
+const game = useGameStore()
 const route = useRoute()
 const router = useRouter()
 const focus = useFocusStore()
@@ -20,14 +23,13 @@ const tasks = useTasksStore()
 const ui = useUiStore()
 
 const PRESETS = [5, 15, 25, 45, 60]
-const QUOTES = [
-  '把手机放远一点，世界会等你 25 分钟。',
-  '慢慢来，比较快。',
-  '先完成，再完美。',
-  '专注当下这一小步。',
-  '今天的你，比昨天多懂一点。',
-]
-const quote = QUOTES[new Date().getDate() % QUOTES.length]
+// 名句每 5 分钟随机换一句，不会连着两次相同
+const quoteIndex = ref(Math.floor(Math.random() * QUOTES.length))
+const quote = computed(() => QUOTES[quoteIndex.value])
+const quoteTimer = setInterval(() => {
+  quoteIndex.value = (quoteIndex.value + 1 + Math.floor(Math.random() * (QUOTES.length - 1))) % QUOTES.length
+}, QUOTE_INTERVAL)
+onBeforeUnmount(() => clearInterval(quoteTimer))
 const minutes = ref(25)
 const customOpen = ref(false)
 const customValue = ref('')
@@ -151,7 +153,7 @@ const leave = () => (window.history.length > 1 ? router.back() : router.replace(
     <!-- 白噪音面板 -->
     <Transition enter-active-class="transition duration-200" enter-from-class="-translate-y-2 opacity-0" leave-active-class="transition duration-150" leave-to-class="-translate-y-2 opacity-0">
       <section v-if="noiseOpen" class="relative z-10 mx-5 mt-3 rounded-3xl bg-white/10 p-3 backdrop-blur" aria-label="白噪音">
-        <div class="grid grid-cols-5 gap-1.5">
+        <div class="grid grid-cols-4 gap-1.5">
           <button
             v-for="n in NOISES"
             :key="n.key"
@@ -159,9 +161,11 @@ const leave = () => (window.history.length > 1 ? router.back() : router.replace(
             class="flex flex-col items-center gap-1 rounded-2xl py-2 text-[11px] font-bold transition"
             :class="focus.noiseKind === n.key ? 'bg-white text-deep-ink' : 'text-white/75 hover:bg-white/10'"
             :aria-pressed="focus.noiseKind === n.key"
-            @click="focus.setNoise(n.key)"
+            :disabled="noiseLocked(n, game.level?.level)"
+          :title="noiseLocked(n, game.level?.level) ? `Lv.${n.level} 解锁${n.label}` : n.label"
+          @click="focus.setNoise(n.key)"
           >
-            <Icon :icon="n.icon" width="18" />{{ n.label }}
+            <Icon :icon="noiseLocked(n, game.level?.level) ? 'lucide:lock' : n.icon" width="18" />{{ noiseLocked(n, game.level?.level) ? `Lv.${n.level}` : n.label }}
           </button>
         </div>
         <!-- 我的歌单 -->
@@ -304,7 +308,12 @@ const leave = () => (window.history.length > 1 ? router.back() : router.replace(
         </button>
       </div>
 
-      <p v-else class="mt-10 max-w-[260px] text-center text-sm italic leading-6 text-white/60">{{ quote }}</p>
+      <Transition v-else mode="out-in" enter-active-class="transition duration-700" enter-from-class="opacity-0" leave-active-class="transition duration-500" leave-to-class="opacity-0">
+        <figure :key="quoteIndex" class="mt-10 max-w-[280px] text-center">
+          <blockquote class="text-sm italic leading-6 text-white/70">{{ quote.text }}</blockquote>
+          <figcaption class="mt-2 text-[11px] leading-5 text-white/45">—— {{ quote.from }}</figcaption>
+        </figure>
+      </Transition>
     </main>
 
     <footer class="relative space-y-3 px-6 pb-[calc(var(--safe-bottom)+28px)]">

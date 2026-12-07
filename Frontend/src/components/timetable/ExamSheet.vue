@@ -9,6 +9,7 @@ import { useTimetableStore } from '@/stores/timetable'
 import { useUiStore } from '@/stores/ui'
 import { aiRoute, examDaysText } from './examAi'
 import { EXAMPLES, parseExamLine } from '@/utils/quickLine'
+import { suggestExamName } from '@/utils/examName'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -37,6 +38,8 @@ const startEdit = (exam = null) => {
     location: exam?.location || '',
     note: exam?.note || '',
   })
+  // 编辑已有考试时名称视为手动写过，不会被自动改掉
+  titleTouched.value = Boolean(exam?.title)
   view.value = 'edit'
 }
 
@@ -52,13 +55,30 @@ watch(
   },
 )
 
+// ---------------------------------------------------------------- 科目 → 考试名称
+// 名称还没手动改过：跟着科目、日期自动填；手动写过就不覆盖，只在下方给一个可点的建议
+const titleTouched = ref(false)
+const suggested = computed(() =>
+  suggestExamName(form.subject, form.exam_date, timetable.meta?.semester_start, timetable.meta?.total_weeks),
+)
+watch(suggested, (name) => {
+  if (view.value === 'edit' && !titleTouched.value && name) form.title = name
+})
+const nameHint = computed(() => (titleTouched.value && suggested.value && form.title.trim() !== suggested.value ? suggested.value : ''))
+const useHint = () => {
+  form.title = suggested.value
+  titleTouched.value = false
+}
+
 const submit = async () => {
-  if (!form.title.trim()) return ui.toast('请填写考试名称', 'warning')
+  // 名称没填时用科目当名称；两个都空才提示
+  const title = form.title.trim() || form.subject.trim()
+  if (!title) return ui.toast('请填写科目或考试名称', 'warning')
   if (!form.exam_date) return ui.toast('请选择考试日期', 'warning')
   if (form.end_time && form.start_time && form.end_time <= form.start_time) return ui.toast('结束时间要晚于开始时间', 'warning')
   saving.value = true
   try {
-    await timetable.saveExam({ ...form, title: form.title.trim() }, editingId.value)
+    await timetable.saveExam({ ...form, title }, editingId.value)
     view.value = 'list'
   } catch (e) {
     ui.fail(e)
@@ -181,8 +201,21 @@ const askAi = (exam) => {
     <!-- 编辑 -->
     <form v-else class="space-y-3" @submit.prevent="submit">
       <label class="block">
-        <span class="label">考试名称</span>
-        <input v-model="form.title" class="field" maxlength="100" placeholder="如 高等数学期末" />
+        <span class="label">科目</span>
+        <input v-model="form.subject" class="field" maxlength="80" list="exam-subjects" placeholder="如 离散数学（选了会自动填考试名称）" />
+        <datalist id="exam-subjects"><option v-for="n in timetable.courseNames" :key="n" :value="n" /></datalist>
+      </label>
+      <label class="block">
+        <span class="label">考试名称（可不填，默认用科目）</span>
+        <input v-model="form.title" class="field" maxlength="100" placeholder="如 高等数学期末" @input="titleTouched = true" />
+        <button
+          v-if="nameHint"
+          type="button"
+          class="mt-1.5 inline-flex items-center gap-1 rounded-full bg-primary-light px-2.5 py-1 text-xs font-bold text-primary"
+          @click="useHint"
+        >
+          <Icon icon="lucide:sparkles" width="12" />用「{{ nameHint }}」
+        </button>
       </label>
       <label class="block">
         <span class="label">日期</span>
@@ -198,17 +231,10 @@ const askAi = (exam) => {
           <input v-model="form.end_time" type="time" class="field" />
         </label>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <label class="block">
-          <span class="label">科目（可选）</span>
-          <input v-model="form.subject" class="field" maxlength="80" list="exam-subjects" placeholder="科目" />
-          <datalist id="exam-subjects"><option v-for="n in timetable.courseNames" :key="n" :value="n" /></datalist>
-        </label>
-        <label class="block">
-          <span class="label">地点（可选）</span>
-          <input v-model="form.location" class="field" maxlength="100" placeholder="考场" />
-        </label>
-      </div>
+      <label class="block">
+        <span class="label">地点（可选）</span>
+        <input v-model="form.location" class="field" maxlength="100" placeholder="考场" />
+      </label>
       <label class="block">
         <span class="label">备注（可选）</span>
         <textarea v-model="form.note" class="field min-h-[72px]" maxlength="500" placeholder="考试范围、需带的东西…" />

@@ -35,7 +35,7 @@ def _clear_settings():
         db.close()
 
 
-ADMIN_GETS = ["/admin/feedback", "/admin/users", "/admin/dashboard", "/admin/errors", "/admin/settings"]
+ADMIN_GETS = ["/admin/feedback", "/admin/users", "/admin/dashboard", "/admin/errors", "/admin/settings", "/admin/focus-anomalies"]
 
 
 def test_normal_user_gets_403(client, auth):

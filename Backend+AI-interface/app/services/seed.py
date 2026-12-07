@@ -13,6 +13,7 @@ import random
 import secrets
 from datetime import date, timedelta
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core import timeutil
@@ -209,6 +210,12 @@ def _ensure_peers(db: Session, demo: User, today: date) -> None:
         )
         if target > have:
             gamification.award(db, peer.id, target - have, "seed", f"{week_start}-{target}", on=today)
+        # 周榜按专注分钟排：给演示同学补一条本周的专注记录（约等于目标经验的分钟数）
+        minutes = int(db.query(func.coalesce(func.sum(FocusRecord.duration_minutes), 0))
+                      .filter(FocusRecord.user_id == peer.id, FocusRecord.record_date >= week_start.isoformat()).scalar() or 0)
+        if target > minutes:
+            db.add(FocusRecord(user_id=peer.id, record_date=today.isoformat(), duration_minutes=min(target - minutes, 300),
+                               planned_minutes=25, completed=True, source="seed"))
 
 
 def seed_demo(db: Session, user: User) -> None:

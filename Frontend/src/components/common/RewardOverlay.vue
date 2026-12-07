@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
 import { useUiStore } from '@/stores/ui'
+import { stickerSrc } from '@/utils/stickers'
 import LevelBadge from '@/components/motion/LevelBadge.vue'
 import StreakFlame from '@/components/motion/StreakFlame.vue'
 
@@ -51,6 +52,18 @@ const headline = computed(() => {
           连续 <b class="num text-flame">{{ current.streak.current }}</b> 天
         </p>
         <p v-else-if="current.level_up" class="mt-2 text-sm text-ink-soft">累计 {{ current.level.total_xp }} XP，继续保持！</p>
+
+        <!-- 升级得到的新贴纸 -->
+        <div v-if="current.new_stickers?.length" class="mt-4 rounded-2xl bg-primary-light p-3">
+          <p class="text-[11px] font-bold text-primary">获得新贴纸</p>
+          <div class="mt-2 flex flex-wrap justify-center gap-3">
+            <figure v-for="s in current.new_stickers" :key="s.key" class="flex flex-col items-center gap-1">
+              <img :src="stickerSrc(s.key)" alt="" class="h-16 w-16 animate-pop" draggable="false" />
+              <figcaption class="text-xs font-black text-ink">{{ s.name }}</figcaption>
+            </figure>
+          </div>
+          <p class="mt-1 text-[10px] text-ink-mute">在成长页的贴纸册里，可以贴到个人主页</p>
+        </div>
 
         <div v-if="current.new_achievements?.length" class="mt-4 space-y-2 text-left">
           <div v-for="item in current.new_achievements" :key="item.code" class="flex items-center gap-3 rounded-2xl bg-success-light p-3">

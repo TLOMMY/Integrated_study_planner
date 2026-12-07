@@ -77,7 +77,7 @@ def streak_freezes(user: CurrentUser, db: DB):
     streak = gamification.streak_info(db, user.id)
     rows = (
         db.query(StreakFreeze)
-        .filter(StreakFreeze.user_id == user.id, StreakFreeze.kind.in_(["used", "earned"]))
+        .filter(StreakFreeze.user_id == user.id, StreakFreeze.kind.in_(["used", "earned", "repaired"]))
         .order_by(StreakFreeze.day.desc())
         .limit(30)
         .all()
@@ -90,7 +90,8 @@ def streak_freezes(user: CurrentUser, db: DB):
         "streak": streak["current"],
         "last_protected": streak["last_protected"],
         "history": [
-            {"day": r.day, "kind": r.kind, "label": "保住连续记录" if r.kind == "used" else f"连续学习满 {gamification.FREEZE_EVERY} 天获得",
+            {"day": r.day, "kind": r.kind,
+             "label": {"used": "保住连续记录", "repaired": "完成回归三步后补回"}.get(r.kind, f"连续学习满 {gamification.FREEZE_EVERY} 天获得"),
              "weekday": timeutil.weekday_label(timeutil.parse_date(r.day))}
             for r in rows
         ],

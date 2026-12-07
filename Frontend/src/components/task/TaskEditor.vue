@@ -4,7 +4,7 @@ import dayjs from 'dayjs'
 import { Icon } from '@iconify/vue'
 import BottomSheet from '@/components/common/BottomSheet.vue'
 import MicButton from '@/components/common/MicButton.vue'
-import { planApi } from '@/api'
+import { planApi, taskApi } from '@/api'
 import { useTasksStore } from '@/stores/tasks'
 import { useTimetableStore } from '@/stores/timetable'
 import { useUiStore } from '@/stores/ui'
@@ -113,6 +113,8 @@ const reset = () => {
     checklist: (source.checklist || []).map((item) => ({ id: item.id || newItemId(), title: item.title, done: Boolean(item.done) })),
     links: (source.links || []).map((link) => ({ ...link })),
     remind_custom: source.remind_at || '',
+    location: source.location || '',
+    deadline: source.deadline || '',
   })
   form.remind_mode = inferRemindMode(source.remind_at, form.due_date, form.start_time)
   // 新建定时任务时按设置里的"默认提前"自动带上提醒
@@ -237,6 +239,21 @@ const addLink = () => {
 }
 const removeLink = (index) => form.links.splice(index, 1)
 
+// ---------------------------------------------------------------- 最晚截止日 / 推迟记录
+// 设置截止日时，默认取所属计划的结束日，或同科目最近一场考试的前一天，都没有时取排定日期后一周
+const suggestDeadline = () => {
+  const plan = plans.value.find((p) => p.id === form.plan_id)
+  if (plan?.end_date && (!form.due_date || plan.end_date >= form.due_date)) return plan.end_date
+  const subject = form.subject.trim()
+  const exam = subject && timetable.exams.find((e) => e.subject && (e.subject.includes(subject) || subject.includes(e.subject)))
+  const beforeExam = exam && dayjs(exam.exam_date).subtract(1, 'day').format('YYYY-MM-DD')
+  if (beforeExam && (!form.due_date || beforeExam >= form.due_date)) return beforeExam
+  return dayjs(form.due_date || todayStr()).add(7, 'day').format('YYYY-MM-DD')
+}
+const enableDeadline = () => (form.deadline = suggestDeadline())
+const postponeLog = ref(null)
+const KIND_LABELS = { postpone: '一键推迟', move: '移动', edit: '改日期', spread: '自动分散' }
+
 watch(
   () => props.open,
   async (open) => {
@@ -244,8 +261,13 @@ watch(
     reset()
     nextTick(growNote)
     timetable.ensure().catch(() => {})
+    if (!timetable.examsLoaded) timetable.loadExams().catch(() => {})
     tasks.loadGroups().catch(() => {})
     planApi.list('active').then((data) => (plans.value = data.items)).catch(() => {})
+    postponeLog.value = null
+    if (isEdit.value && props.task.postpone_count) {
+      taskApi.postpones(props.task.id).then((data) => (postponeLog.value = data)).catch(() => {})
+    }
   },
 )
 
@@ -253,6 +275,7 @@ const submit = async () => {
   if (!form.title.trim()) return ui.toast('请输入任务名称', 'warning')
   if (form.repeat_rule !== 'none' && !form.due_date) return ui.toast('重复任务需要设置日期', 'warning')
   if (form.remind_mode === 'custom' && !remindPreview.value) return ui.toast('请选择自定义提醒时间', 'warning')
+  if (form.deadline && form.due_date && form.deadline < form.due_date) return ui.toast('最晚截止日不能早于排定的日期', 'warning')
   // 输入框里还没按回车的内容也一并保存
   addTag()
   addStep()
@@ -275,6 +298,8 @@ const submit = async () => {
     checklist: form.checklist.filter((item) => item.title.trim()).map(({ id, title, done }) => ({ id, title: title.trim(), done })),
     links: form.links.map(({ title, url, source }) => ({ title, url, source })),
     remind_at: computeRemindAt(form.remind_mode, { dueDate, startTime, custom: form.remind_custom }),
+    location: form.location.trim() || null,
+    deadline: form.deadline || null,
   }
   saving.value = true
   try {
@@ -381,6 +406,27 @@ const startFocus = () => {
           {{ durationLabel(m) }}
         </button>
       </div>
+
+      <!-- 地点与最晚截止日 -->
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block">
+          <span class="label flex items-center gap-1.5"><Icon icon="lucide:map-pin" width="13" />地点（可选）</span>
+          <input v-model="form.location" class="field" placeholder="如 图书馆三楼" maxlength="100" />
+        </label>
+        <div>
+          <span class="label flex items-center gap-1.5"><Icon icon="lucide:calendar-x" width="13" />最晚截止（可选）</span>
+          <div v-if="form.deadline" class="flex items-center gap-1.5">
+            <input v-model="form.deadline" type="date" class="field min-w-0 flex-1" :min="form.due_date || undefined" aria-label="最晚截止日期" />
+            <button type="button" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-mute hover:bg-background hover:text-danger" aria-label="不设最晚截止日" @click="form.deadline = ''">
+              <Icon icon="lucide:x" width="14" />
+            </button>
+          </div>
+          <button v-else type="button" class="field flex items-center gap-1.5 text-left text-ink-mute" @click="enableDeadline">
+            <Icon icon="lucide:plus" width="14" />设置截止日
+          </button>
+        </div>
+      </div>
+      <p v-if="form.deadline" class="-mt-2 px-1 text-[11px] text-ink-mute">推迟时不会晚于 {{ dayjs(form.deadline).format('M月D日') }}</p>
 
       <div>
         <span class="label">优先级</span>
@@ -569,6 +615,21 @@ const startFocus = () => {
 
       <div v-if="isEdit && task.focus_minutes" class="flex items-center gap-2 rounded-2xl bg-flame-light px-4 py-3 text-xs font-bold text-flame">
         <Icon icon="lucide:timer" width="16" /> 已专注 {{ task.focus_minutes }} 分钟 · {{ task.pomodoros }} 个完整番茄
+      </div>
+
+      <!-- 推迟记录（只有自己看得到） -->
+      <div v-if="isEdit && postponeLog?.items.length" class="rounded-2xl bg-background px-4 py-3">
+        <p class="flex items-center gap-1.5 text-xs font-bold text-ink-soft">
+          <Icon icon="lucide:history" width="14" />推迟过 {{ postponeLog.postpone_count }} 次
+          <span v-if="postponeLog.first_due_date" class="font-semibold text-ink-mute">· 最早排在 {{ dayjs(postponeLog.first_due_date).format('M月D日') }}</span>
+        </p>
+        <ul class="mt-2 space-y-1">
+          <li v-for="(item, i) in postponeLog.items.slice(0, 6)" :key="i" class="num flex items-center gap-2 text-[11px] text-ink-mute">
+            <span>{{ dayjs(item.from_date).format('M/D') }} → {{ dayjs(item.to_date).format('M/D') }}</span>
+            <span>{{ item.days }} 天</span>
+            <span class="ml-auto">{{ KIND_LABELS[item.kind] || '改期' }}</span>
+          </li>
+        </ul>
       </div>
       </template>
     </form>

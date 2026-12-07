@@ -64,6 +64,14 @@ export const useUiStore = defineStore('ui', {
     reward(reward) {
       if (!reward) return
       useGameStore().apply(reward)
+      // 回归三步做完：单独说一句（修复了连续天数时一并说明）
+      if (reward.recovery?.completed) {
+        const r = reward.recovery
+        const parts = ['回归三步完成']
+        if (r.repaired_days) parts.push(`连续记录已经接上`)
+        if (r.xp) parts.push(`+${r.xp} XP`)
+        this.toast(parts.join('，'), 'success', 3200)
+      }
       const big = reward.level_up || reward.goal_just_reached || reward.new_achievements?.length
       if (big) {
         // 大庆祝层里同时播放打卡火苗（如果这次也是今天第一次打卡）

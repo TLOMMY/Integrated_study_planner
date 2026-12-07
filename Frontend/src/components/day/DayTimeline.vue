@@ -188,7 +188,8 @@ const courseSub = (item) => [`${item.start_time}-${item.end_time}`, periodText(i
 const taskSub = (block) => {
   const t = block.item.task
   const steps = t.checklist_total ? ` · 子任务 ${t.checklist_done}/${t.checklist_total}` : ''
-  return `${block.item.start_time}-${block.item.end_time} · ${compactMinutes(block.e - block.s)}${steps}`
+  const place = t.location ? ` · ${t.location}` : ''
+  return `${block.item.start_time}-${block.item.end_time} · ${compactMinutes(block.e - block.s)}${place}${steps}`
 }
 
 const blockClass = (block) => {

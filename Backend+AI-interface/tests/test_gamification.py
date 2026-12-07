@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from conftest import body
+from conftest import body, verified_focus
 
 from app.core import timeutil
 from app.core.database import SessionLocal
@@ -11,15 +11,20 @@ from app.services import gamification
 def test_level_curve():
     assert gamification.level_info(0)["level"] == 1
     assert gamification.level_info(99)["level"] == 1
-    assert gamification.level_info(100) == {"level": 2, "total_xp": 100, "xp_in_level": 0, "xp_for_next": 150, "progress": 0}
+    info = gamification.level_info(100)
+    keys = ("level", "total_xp", "xp_in_level", "xp_for_next", "progress")
+    assert {k: info[k] for k in keys} == {"level": 2, "total_xp": 100, "xp_in_level": 0, "xp_for_next": 150, "progress": 0}
     assert gamification.level_info(249)["level"] == 2
     assert gamification.level_info(250)["level"] == 3
 
 
-def test_focus_reward_and_daily_goal(client, auth):
+def test_focus_reward_and_daily_goal(client, auth, monkeypatch):
+    # 把"现在"固定在当天 15:00。开始时间晚于服务器时间时会改成"现在往前推"，
+    # 凌晨跑测试时 14:00 就会变成凌晨，额外完成"上午 10 点前开始专注"的每日任务或触发早起成就
+    afternoon = timeutil.now().replace(hour=15, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(timeutil, "now", lambda: afternoon)
     body(client.put("/users/me", headers=auth, json={"daily_goal_minutes": 30}))
-    # 固定在白天专注，避免凌晨跑测试时额外触发"早起的鸟儿"成就
-    noon = timeutil.now().replace(hour=14, minute=0, second=0, microsecond=0)
+    noon = afternoon.replace(hour=14)
     first = body(client.post("/study/record", headers=auth, json={"duration_minutes": 25, "planned_minutes": 25,
                                                                  "started_at": noon.isoformat()}))
     reward = first["reward"]
@@ -71,13 +76,13 @@ def test_streak_counts_consecutive_days(client, register):
 
 
 def test_stats_and_leaderboard_shape(client, auth):
-    body(client.post("/study/record", headers=auth, json={"duration_minutes": 20}))
+    verified_focus(client, auth, 20)
     stats = body(client.get("/study/stats", headers=auth))
     assert len(stats["week"]) == 7 and stats["week"][-1]["minutes"] == 20
     assert len(stats["heatmap"]["days"]) >= 15 * 7
     assert len(stats["achievements"]) == len(gamification.ACHIEVEMENTS)
     board = body(client.get("/study/leaderboard", headers=auth))
-    assert board["me"]["is_me"] is True and board["me"]["xp"] > 0
+    assert board["me"]["is_me"] is True and board["me"]["minutes"] == 20
     # 正式账号的榜单里不出现演示同学，只和其他真实用户比
     assert not any(entry["is_demo"] for entry in board["entries"])
     demo = {"Authorization": "Bearer " + body(client.post("/auth/demo"))["access_token"]}

@@ -267,6 +267,32 @@ def admin_reset_password(user_id: int, admin: Admin, db: DB):
 
 
 # ---------------------------------------------------------------- 看板
+@router.get("/admin/focus-anomalies", summary="专注异常：单日超过 8 小时、单次正好 300 分钟、被服务器校正过的记录（近 days 天）")
+def admin_focus_anomalies(_admin: Admin, db: DB, days: int = 30):
+    from sqlalchemy import or_
+
+    from app.models import FocusRecord
+
+    since = (timeutil.today() - timedelta(days=max(1, min(days, 180)) - 1)).isoformat()
+    daily = (db.query(FocusRecord.user_id, FocusRecord.record_date, func.sum(FocusRecord.duration_minutes))
+             .filter(FocusRecord.record_date >= since).group_by(FocusRecord.user_id, FocusRecord.record_date)
+             .having(func.sum(FocusRecord.duration_minutes) > 8 * 60).all())
+    singles = (db.query(FocusRecord).filter(FocusRecord.record_date >= since, or_(
+        FocusRecord.duration_minutes == 300,
+        FocusRecord.reported_minutes.isnot(None) & (FocusRecord.reported_minutes != FocusRecord.duration_minutes)))
+        .order_by(FocusRecord.id.desc()).limit(200).all())
+    ids = {uid for uid, _, _ in daily} | {r.user_id for r in singles}
+    names = {u.id: (u.full_name or u.username, u.email) for u in db.query(User).filter(User.id.in_(ids))} if ids else {}
+    items = [{"user_id": uid, "name": names.get(uid, ("", ""))[0], "email": names.get(uid, ("", ""))[1],
+              "date": day, "kind": "day_over_8h", "minutes": int(total)} for uid, day, total in daily]
+    items += [{"user_id": r.user_id, "name": names.get(r.user_id, ("", ""))[0], "email": names.get(r.user_id, ("", ""))[1],
+               "date": r.record_date, "kind": "exact_300" if r.duration_minutes == 300 else "corrected",
+               "minutes": int(r.duration_minutes or 0), "reported": r.reported_minutes, "verified": r.verified}
+              for r in singles]
+    items.sort(key=lambda i: (i["date"], i["user_id"]), reverse=True)
+    return ok({"days": days, "items": items})
+
+
 @router.get("/admin/dashboard", summary="数据看板：注册、日活/周活、近 14 天趋势、AI 对话、反馈、前端错误")
 def admin_dashboard(_admin: Admin, db: DB):
     today = timeutil.today()

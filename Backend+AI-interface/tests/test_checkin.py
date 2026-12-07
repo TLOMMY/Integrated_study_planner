@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from conftest import body
+from conftest import age_tasks, body
 
 from app.core import timeutil
 from app.core.database import SessionLocal
@@ -45,8 +45,9 @@ def test_short_focus_does_not_count_but_task_does(client, register):
     info = body(client.get("/study/stats", headers=headers))["streak"]
     assert info["active_today"] is False and info["today"]["focus_needed"] == 1
 
-    # 完成 1 个任务即打卡
+    # 完成 1 个任务即打卡（任务要创建满 10 分钟）
     task = body(client.post("/task/create", headers=headers, json={"title": "背单词", "due_date": today.isoformat()}))
+    age_tasks(task["id"])
     reward = body(client.put(f"/task/complete/{task['id']}", headers=headers))["reward"]
     assert reward["streak"]["current"] == 2 and reward["streak"]["active_today"] is True
     assert reward["streak"]["today"] == {"date": today.isoformat(), "focus_minutes": 4, "tasks_done": 1,
