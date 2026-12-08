@@ -104,8 +104,11 @@ const FRESH_KEY = 'fresh-start-seen'
 const freshSeen = ref(localStorage.getItem(FRESH_KEY) || '')
 const fresh = computed(() => (d.value?.fresh_start && d.value.fresh_start.key !== freshSeen.value ? d.value.fresh_start : null))
 const closeFresh = () => {
-  freshSeen.value = fresh.value.key
-  localStorage.setItem(FRESH_KEY, fresh.value.key)
+  // 先取 key：给 freshSeen 赋值后 fresh 会立刻重算成 null
+  const key = fresh.value?.key
+  if (!key) return
+  freshSeen.value = key
+  localStorage.setItem(FRESH_KEY, key)
 }
 const recovery = computed(() => (d.value?.recovery?.active ? d.value.recovery : null))
 const recoveryBusy = ref('')

@@ -181,9 +181,10 @@ export const useTasksStore = defineStore('tasks', {
      * 把逾期任务挪到今天：定时任务在今天的空闲段里依次排开，不再原样叠在同一时刻。
      * 今天排不下的，问一句要不要排到明天。
      */
-    async moveOverdueToToday() {
+    async moveOverdueToToday(pickedIds) {
       const ui = useUiStore()
-      const ids = this.overdue.map((task) => task.id)
+      // 不传 = 全部逾期；传入 = 只移多选里勾中的那几个
+      const ids = pickedIds?.length ? [...pickedIds] : this.overdue.map((task) => task.id)
       if (!ids.length) return
       const result = await taskApi.moveToDay(ids, todayStr())
       let moved = result.moved.length

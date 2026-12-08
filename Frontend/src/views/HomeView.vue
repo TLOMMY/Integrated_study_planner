@@ -74,6 +74,27 @@ const openMove = () => {
   moveDate.value = dayjs().add(1, 'day').format('YYYY-MM-DD')
   moveSheet.value = true
 }
+// 逾期：可以全部移到今天，也可以多选后只移勾中的几个
+const pickedOverdue = computed(() => tasks.overdue.filter((t) => picked.value.has(t.id)).map((t) => t.id))
+const allOverduePicked = computed(() => tasks.overdue.length > 0 && pickedOverdue.value.length === tasks.overdue.length)
+const selectOverdue = () => {
+  startSelect()
+  showOverdue.value = true
+}
+const pickOverdue = () => {
+  const next = new Set(picked.value)
+  const all = allOverduePicked.value
+  for (const t of tasks.overdue) all ? next.delete(t.id) : next.add(t.id)
+  picked.value = next
+}
+const movePickedOverdue = async () => {
+  try {
+    await tasks.moveOverdueToToday(pickedOverdue.value)
+    await afterBatch()
+  } catch (error) {
+    ui.fail(error)
+  }
+}
 const moveOptions = computed(() => [
   { label: '今天', date: todayStr() },
   { label: '明天', date: dayjs().add(1, 'day').format('YYYY-MM-DD') },
@@ -331,7 +352,13 @@ onActivated(() => tasks.loaded && load())
               <button class="flex items-center gap-1 text-xs font-black text-danger" type="button" @click="showOverdue = !showOverdue">
                 <Icon :icon="showOverdue ? 'lucide:chevron-down' : 'lucide:chevron-right'" width="14" />已逾期 {{ tasks.overdue.length }}
               </button>
-              <button class="text-xs font-bold text-danger" type="button" @click="tasks.moveOverdueToToday().catch(ui.fail)">全部移到今天</button>
+              <div class="flex items-center gap-3">
+                <button v-if="selecting" class="text-xs font-bold text-danger" type="button" @click="pickOverdue">{{ allOverduePicked ? '取消选择' : '选中全部逾期' }}</button>
+                <template v-else>
+                  <button class="text-xs font-bold text-danger" type="button" @click="selectOverdue">挑选</button>
+                  <button class="text-xs font-bold text-danger" type="button" @click="tasks.moveOverdueToToday().catch(ui.fail)">全部移到今天</button>
+                </template>
+              </div>
             </div>
             <div v-if="showOverdue" class="space-y-2">
               <TaskItem v-for="task in tasks.overdue" :key="task.id" :task="task" :selectable="selecting" :selected="picked.has(task.id)" @select="pick" @toggle="toggle" @open="openEditor" @focus="focus" />
@@ -391,6 +418,9 @@ onActivated(() => tasks.loaded && load())
           <Icon :icon="allPicked ? 'lucide:square-check' : 'lucide:square'" width="16" />全选
         </button>
         <span class="num min-w-0 flex-1 whitespace-nowrap text-xs text-inverse-ink/70"><span class="hidden sm:inline">已选 </span>{{ picked.size }} 项</span>
+        <button v-if="tab === 'today' && pickedOverdue.length" class="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-2xl bg-primary px-2.5 py-2 text-xs font-bold text-on-primary sm:px-3" type="button" :aria-label="`把选中的 ${pickedOverdue.length} 个逾期任务移到今天`" @click="movePickedOverdue">
+          <Icon icon="lucide:calendar-check" width="14" />到今天<span class="num">{{ pickedOverdue.length }}</span>
+        </button>
         <button class="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-2xl bg-inverse-ink/15 px-2.5 py-2 text-xs font-bold hover:bg-inverse-ink/25 disabled:opacity-40 sm:px-3" type="button" :disabled="!picked.size" @click="movePicked({ shift_days: 1 }, '后一天')">
           <Icon icon="lucide:arrow-right" width="14" />顺延
         </button>
